@@ -1,7 +1,6 @@
 package sqltoken
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -1289,100 +1288,4 @@ func TestSeparatePunctuationTokenizing(t *testing.T) {
 	c.NoticeQuestionMark = true
 	c.SeparatePunctuation = true
 	doTests(t, c, separatePunctuationCases)
-}
-
-func TestStrip(t *testing.T) {
-	cases := []struct {
-		before string
-		after  string
-	}{
-		{
-			before: "",
-			after:  "",
-		},
-		{
-			before: "-- stuff\n",
-			after:  "",
-		},
-		{
-			before: " /* foo */ bar \n baz  ; ",
-			after:  "bar baz",
-		},
-	}
-	for _, tc := range cases {
-		ts := TokenizeMySQL(tc.before)
-		require.Equal(t, tc.after, ts.Strip().String(), tc.before)
-	}
-}
-
-func TestCmdSplit(t *testing.T) {
-	cases := []struct {
-		input string
-		want  []string
-	}{
-		{
-			input: "",
-			want:  []string{},
-		},
-		{
-			input: "-- stuff\n",
-			want:  []string{},
-		},
-		{
-			input: " /* foo */ bat \n baz  ; ",
-			want:  []string{"bat baz"},
-		},
-		{
-			input: " /* foo */ bar \n ;baz  ; ",
-			want:  []string{"bar", "baz"},
-		},
-	}
-	for _, tc := range cases {
-		ts := TokenizeMySQL(tc.input)
-		require.Equal(t, tc.want, ts.CmdSplit().Strings(), tc.input)
-		require.Equal(t, strings.Join(tc.want, ";"), ts.CmdSplit().Join().String(), tc.input)
-	}
-}
-
-// New tests exercising CmdSplitUnstripped and raw Strings output
-func TestCmdSplitUnstrippedStrings(t *testing.T) {
-	cases := []struct {
-		raw      []string // expected Strings() from CmdSplitUnstripped (unmodified slices)
-		stripped []string // expected Strings() from CmdSplit (after Strip)
-	}{
-		{
-			raw:      []string{},
-			stripped: []string{},
-		},
-		{
-			raw:      []string{"-- cmt\n"},
-			stripped: []string{},
-		},
-		{
-			raw:      []string{"SELECT 1", " SELECT 2"},
-			stripped: []string{"SELECT 1", "SELECT 2"},
-		},
-		{
-			raw:      []string{" /* foo */ bar \n baz  ", " "}, // trailing whitespace segment retained
-			stripped: []string{"bar baz"},
-		},
-		{
-			raw:      []string{" /* foo */ bar \n ", "baz  ", " "},
-			stripped: []string{"bar", "baz"},
-		},
-		{
-			raw:      []string{"-- cmt\nSELECT 3 ", "  SELECT 4  "},
-			stripped: []string{"SELECT 3", "SELECT 4"},
-		},
-	}
-	for _, tc := range cases {
-		input := strings.Join(tc.raw, ";")
-		ts := TokenizeMySQL(input)
-		// Baseline: original String() matches original input text
-		require.Equal(t, input, ts.String(), input)
-		rawList := ts.CmdSplitUnstripped().Strings()
-		require.Equalf(t, tc.raw, rawList, "raw mismatch for %q", input)
-		stripList := ts.CmdSplit().Strings()
-		require.Equalf(t, tc.stripped, stripList, "stripped mismatch for %q", input)
-	}
 }

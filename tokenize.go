@@ -5,8 +5,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/muir/list"
 )
 
 //go:generate enumer -type=TokenType -json
@@ -224,8 +222,6 @@ func (c Config) combineOkay(t TokenType) bool {
 }
 
 type Tokens []Token
-
-type TokensList []Tokens
 
 // OracleConfig returns a parsing configuration that is appropriate
 // for parsing Oracle's SQL
@@ -1287,7 +1283,6 @@ Done:
 	return tokens
 }
 
-// String returns exactly the original text unless Strip() has been called.
 func (ts Tokens) String() string {
 	if len(ts) == 0 {
 		return ""
@@ -1297,108 +1292,4 @@ func (ts Tokens) String() string {
 		strs[i] = t.Text
 	}
 	return strings.Join(strs, "")
-}
-
-// Strip removes leading/trailing whitespace and semicolors
-// and strips all internal comments.  Internal whitespace
-// is changed to a single space.
-func (ts Tokens) Strip() Tokens {
-	i := 0
-	for i < len(ts) {
-		// nolint:exhaustive
-		switch ts[i].Type {
-		case Comment, Whitespace, Semicolon:
-			i++
-			continue
-		}
-		break
-	}
-	c := make(Tokens, 0, len(ts))
-	var lastReal int
-	for ; i < len(ts); i++ {
-		// nolint:exhaustive
-		switch ts[i].Type {
-		case Comment:
-			continue
-		case Whitespace:
-			c = append(c, Token{
-				Type: Whitespace,
-				Text: " ",
-			})
-		case Semicolon:
-			c = append(c, ts[i])
-		default:
-			c = append(c, ts[i])
-			lastReal = len(c)
-		}
-	}
-	c = c[:lastReal]
-	return c
-}
-
-// CmdSplit breaks up the token array into multiple token arrays,
-// one per command (splitting on ";") and Strip()ing each of the
-// returned Tokens.
-func (ts Tokens) CmdSplit() TokensList {
-	r := ts.CmdSplitUnstripped()
-	for i, t := range r {
-		r[i] = t.Strip()
-	}
-	return r
-}
-
-// CmdSplitUnstripped breaks up the token array into multiple token arrays,
-// one per command (splitting on ";"). It does not Strip() the commands.
-func (ts Tokens) CmdSplitUnstripped() TokensList {
-	var r TokensList
-	start := 0
-	for i, t := range ts {
-		if t.Type == Semicolon {
-			r = append(r, Tokens(ts[start:i]))
-			start = i + 1
-		}
-	}
-	if start < len(ts) {
-		r = append(r, Tokens(ts[start:]))
-	}
-	return r
-}
-
-// Strings returns exactly the original text of each Tokens (except the semicolons)
-// unless Strip() or CmdSplit() was called.
-func (tl TokensList) Strings() []string {
-	r := make([]string, 0, len(tl))
-	for _, ts := range tl {
-		s := ts.String()
-		if s != "" {
-			r = append(r, s)
-		}
-	}
-	return r
-}
-
-var semiToken = Token{
-	Type: Semicolon,
-	Text: ";",
-}
-
-// Join reverses Split: adding ; between the token lists
-func (tl TokensList) Join() Tokens {
-	tl = list.FilterEmptySlices(tl)
-	if len(tl) == 0 {
-		return Tokens{}
-	}
-	var l int
-	for _, tokens := range tl {
-		l += len(tokens)
-	}
-	l += len(tl) - 1
-	rejoined := make(Tokens, 0, l)
-	for i, tokens := range tl {
-		if i > 0 {
-			rejoined = append(rejoined, semiToken)
-		}
-		rejoined = append(rejoined, tokens...)
-	}
-	return rejoined
 }
