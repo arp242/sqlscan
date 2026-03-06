@@ -1,3 +1,3 @@
-module github.com/muir/sqltoken
+module zgo.at/sqltoken
 
-go 1.20
+go 1.22
