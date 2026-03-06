@@ -47,13 +47,13 @@ func (s TokenType) String() string {
 const (
 	Comment TokenType = iota
 	Whitespace
-	QuestionMark // used in MySQL substitution
-	AtSign       // used in sqlserver substitution
-	DollarNumber // used in PostgreSQL substitution
-	ColonWord    // used in sqlx substitution
-	Literal      // strings
-	Identifier   // used in SQL Server for many things
-	AtWord       // used in SQL Server, subset of Identifier
+	QuestionMark // MySQL parameter
+	AtSign       // MS-SQL parameter
+	DollarNumber // PostgreSQL and SQLite parameter
+	ColonWord    // database/sql and sqlx named parameter
+	Literal      // Strings
+	Identifier   // MS-SQL Server, used for many things
+	AtWord       // MS-SQL Server, subset of Identifier
 	Number
 	Semicolon
 	Punctuation
@@ -69,182 +69,28 @@ type Token struct {
 // Config specifies the behavior of Tokenize as relates to behavior
 // that differs between SQL implementations
 type Config struct {
-	// Tokenize ? as type Question (used by MySQL)
-	NoticeQuestionMark bool
-
-	// Tokenize $7 as type DollarNumber (PostgreSQL)
-	NoticeDollarNumber bool
-
-	// Tokenize :word as type ColonWord (sqlx, Oracle)
-	NoticeColonWord bool
-
-	// Tokenize :word with unicode as ColonWord (sqlx)
-	ColonWordIncludesUnicode bool
-
-	// Tokenize # as type comment (MySQL)
-	NoticeHashComment bool
-
-	// $q$ stuff $q$ and $$stuff$$ quoting (PostgreSQL)
-	NoticeDollarQuotes bool
-
-	// NoticeHexValues 0xa0 x'af' X'AF' (MySQL)
-	NoticeHexNumbers bool
-
-	// NoticeLiteralBackslashEscape 'escape \' quote' (MySQL by default,
-	// PostgreSQL optional).
-	NoticeLiteralBackslashEscape bool
-
-	// NoticeBinaryValues 0x01 b'01' B'01' (MySQL)
-	NoticeBinaryNumbers bool
-
-	// NoticeUAmpPrefix U& utf prefix U&"\0441\043B\043E\043D" (PostgreSQL)
-	NoticeUAmpPrefix bool
-
-	// NoticeCharsetLiteral _latin1'string' n'string' (MySQL)
-	NoticeCharsetLiteral bool
-
-	// NoticeNotionalStrings [nN]'...''...' (Oracle, SQL Server)
-	NoticeNotionalStrings bool
-
-	// NoticeEscapedStrings [eE]'...' (PostgreSQL)
-	NoticeEscapedStrings bool
-
-	// NoticeDelimitedStrings [nN]?[qQ]'DELIM .... DELIM' (Oracle)
-	NoticeDeliminatedStrings bool
-
-	// NoticeTypedNumbers nn.nnEnn[fFdD] (Oracle)
-	NoticeTypedNumbers bool
-
-	// NoticeMoneyConstants $10 $10.32 (SQL Server)
-	NoticeMoneyConstants bool
-
-	// NoticeAtWord @foo (SQL Server)
-	NoticeAtWord bool
-
-	// NoticeAtIdentifiers _baz @fo$o @@b#ar #foo ##b@ar(SQL Server)
-	NoticeIdentifiers bool
-
-	// SeparatePunctuation prevents merging successive punctuation into a single token
-	SeparatePunctuation bool
-}
-
-// WithNoticeQuestionMark enables paring question marks using the QuestionMark token
-func (c Config) WithNoticeQuestionMark() Config {
-	c.NoticeQuestionMark = true
-	return c
-}
-
-// WithNoticeDollarNumber enables parsing dollar parameters ($1) for PostgreSQL using the DollarNumber token
-func (c Config) WithNoticeDollarNumber() Config {
-	c.NoticeDollarNumber = true
-	return c
-}
-
-// WithNoticeColonWord enables parsing for named parameters using the ColonWord token
-func (c Config) WithNoticeColonWord() Config {
-	c.NoticeColonWord = true
-	return c
-}
-
-// WithColonWordIncludesUnicode enables unicode name parsing at a small performance cost
-func (c Config) WithColonWordIncludesUnicode() Config {
-	c.ColonWordIncludesUnicode = true
-	return c
-}
-
-// WithNoticeHashComment enables parsing for '#' comments (MySQL) using the Punctuation token
-func (c Config) WithNoticeHashComment() Config {
-	c.NoticeHashComment = true
-	return c
-}
-
-// WithNoticeDollarQuotes enables dollar quote $$parsing$$ for PostgreSQL using the DollarNumber token
-func (c Config) WithNoticeDollarQuotes() Config {
-	c.NoticeDollarQuotes = true
-	return c
-}
-
-// WithNoticeHexNumbers enables quoted hex number parsing (x'af') using the HexNumber token (MySQL)
-func (c Config) WithNoticeHexNumbers() Config {
-	c.NoticeHexNumbers = true
-	return c
-}
-
-// WithNoticeLiteralBackslashEscape enables 'escape \' quote' (MySQL by default,
-// PostgreSQL optional).
-func (c Config) WithNoticeLiteralBackslashEscape() Config {
-	c.NoticeLiteralBackslashEscape = true
-	return c
-}
-
-// WithNoticeBinaryNumbers enables quoted binary number parsing (b'01') using the BinaryNumber token (MySQL)
-func (c Config) WithNoticeBinaryNumbers() Config {
-	c.NoticeBinaryNumbers = true
-	return c
-}
-
-// WithNoticeUAmpPrefix enables U& prefix parsing (U&"\0441\043B\043E\043D") using the Literal token (PostgreSQL)
-func (c Config) WithNoticeUAmpPrefix() Config {
-	c.NoticeUAmpPrefix = true
-	return c
-}
-
-// WithNoticeCharsetLiteral enables charset literal parsing (_latin1'string') using the Literal token (MySQL)
-func (c Config) WithNoticeCharsetLiteral() Config {
-	c.NoticeCharsetLiteral = true
-	return c
-}
-
-// WithNoticeNotionalStrings enables notional string parsing (n'string') using the Literal token (Oracle, SQL Server)
-func (c Config) WithNoticeNotionalStrings() Config {
-	c.NoticeNotionalStrings = true
-	return c
-}
-
-// WithNoticeEscapedStrings enables escaped string parsing (E'string') using the Literal token (PostgreSQL)
-func (c Config) WithNoticeEscapedStrings() Config {
-	c.NoticeEscapedStrings = true
-	return c
-}
-
-// WithNoticeDeliminatedStrings enables deliminated string parsing (q'DELIM .... DELIM') using the Literal token (Oracle)
-func (c Config) WithNoticeDeliminatedStrings() Config {
-	c.NoticeDeliminatedStrings = true
-	return c
-}
-
-// WithNoticeTypedNumbers enables typed number parsing (nn.nnEnn[fFdD]) using the Number token (Oracle)
-func (c Config) WithNoticeTypedNumbers() Config {
-	c.NoticeTypedNumbers = true
-	return c
-}
-
-// WithNoticeMoneyConstants enables money constant parsing ($10 $10.32) using the DollarNumber token (SQL Server)
-func (c Config) WithNoticeMoneyConstants() Config {
-	c.NoticeMoneyConstants = true
-	return c
-}
-
-// WithNoticeAtWord enables parsing for '@foo' (SQL Server) using the AtWord token
-func (c Config) WithNoticeAtWord() Config {
-	c.NoticeAtWord = true
-	return c
-}
-
-// WithNoticeIdentifiers enables parsing for identifiers (SQL Server) using the Identifier token
-func (c Config) WithNoticeIdentifiers() Config {
-	c.NoticeIdentifiers = true
-	return c
-}
-
-// WithSeparatePunctuation enables separating successive punctuation into separate tokens
-func (c Config) WithSeparatePunctuation() Config {
-	c.SeparatePunctuation = true
-	return c
+	QuestionMark             bool // Tokenize ? as type Question (used by MySQL)
+	DollarNumber             bool // Tokenize $7 as type DollarNumber (PostgreSQL)
+	ColonWord                bool // Tokenize :word as type ColonWord (sqlx, Oracle)
+	ColonWordIncludesUnicode bool // Tokenize :word with unicode as ColonWord (sqlx)
+	HashComment              bool // Tokenize # as type comment (MySQL)
+	DollarQuotes             bool // $q$ stuff $q$ and $$stuff$$ quoting (PostgreSQL)
+	HexNumbers               bool // HexValues 0xa0 x'af' X'AF' (MySQL)
+	LiteralBackslashEscape   bool // LiteralBackslashEscape 'escape \' quote' (MySQL by default, PostgreSQL optional).
+	BinaryNumbers            bool // BinaryValues 0x01 b'01' B'01' (MySQL)
+	UAmpPrefix               bool // UAmpPrefix U& utf prefix U&"\0441\043B\043E\043D" (PostgreSQL)
+	CharsetLiteral           bool // CharsetLiteral _latin1'string' n'string' (MySQL)
+	NotionalStrings          bool // NotionalStrings [nN]'...''...' (Oracle, SQL Server)
+	EscapedStrings           bool // EscapedStrings [eE]'...' (PostgreSQL)
+	DeliminatedStrings       bool // DelimitedStrings [nN]?[qQ]'DELIM .... DELIM' (Oracle)
+	TypedNumbers             bool // TypedNumbers nn.nnEnn[fFdD] (Oracle)
+	MoneyConstants           bool // MoneyConstants $10 $10.32 (SQL Server)
+	AtWord                   bool // AtWord @foo (SQL Server)
+	Identifiers              bool // AtIdentifiers _baz @fo$o @@b#ar #foo ##b@ar(SQL Server)
+	SeparatePunctuation      bool // SeparatePunctuation prevents merging successive punctuation into a single token
 }
 
 func (c Config) combineOkay(t TokenType) bool {
-	// nolint:exhaustive
 	switch t {
 	case Number, QuestionMark, DollarNumber, ColonWord:
 		return false
@@ -256,60 +102,60 @@ func (c Config) combineOkay(t TokenType) bool {
 
 type Tokens []Token
 
-// OracleConfig returns a parsing configuration that is appropriate
-// for parsing Oracle's SQL
-func OracleConfig() Config {
+// ConfigOracle returns a parsing configuration that is appropriate
+// for parsing Oracle's SQL.
+func ConfigOracle() Config {
 	// https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/Literals.html
-	return Config{}.
-		WithNoticeNotionalStrings().
-		WithNoticeDeliminatedStrings().
-		WithNoticeTypedNumbers().
-		WithNoticeColonWord()
+	return Config{
+		NotionalStrings:    true,
+		DeliminatedStrings: true,
+		TypedNumbers:       true,
+		ColonWord:          true,
+	}
 }
 
-// SQLServerConfig returns a parsing configuration that is appropriate
-// for parsing SQLServer's SQL
-func SQLServerConfig() Config {
-	return Config{}.
-		WithNoticeNotionalStrings().
-		WithNoticeHexNumbers().
-		WithNoticeMoneyConstants().
-		WithNoticeAtWord().
-		WithNoticeIdentifiers()
+// ConfigMSSQL returns a parsing configuration that is appropriate for parsing
+// MS-SQL's SQL.
+func ConfigMSSQL() Config {
+	return Config{
+		NotionalStrings: true,
+		HexNumbers:      true,
+		MoneyConstants:  true,
+		AtWord:          true,
+		Identifiers:     true,
+	}
 }
 
-// MySQL returns a parsing configuration that is appropriate
-// for parsing MySQL, MariaDB, and SingleStore SQL.
-func MySQLConfig() Config {
-	return Config{}.
-		WithNoticeQuestionMark().
-		WithNoticeHashComment().
-		WithNoticeHexNumbers().
-		WithNoticeBinaryNumbers().
-		WithNoticeCharsetLiteral().
-		WithNoticeLiteralBackslashEscape()
+// ConfigMySQL returns a parsing configuration that is appropriate for parsing
+// MySQL, MariaDB, and SingleStore SQL.
+func ConfigMySQL() Config {
+	return Config{
+		QuestionMark:           true,
+		HashComment:            true,
+		HexNumbers:             true,
+		BinaryNumbers:          true,
+		CharsetLiteral:         true,
+		LiteralBackslashEscape: true,
+	}
 }
 
-// PostgreSQL returns a parsing configuration that is appropriate
-// for parsing PostgreSQL and CockroachDB SQL.
-func PostgreSQLConfig() Config {
-	return Config{}.
-		WithNoticeDollarNumber().
-		WithNoticeDollarQuotes().
-		WithNoticeUAmpPrefix().
-		WithNoticeEscapedStrings()
+// ConfigPostgreSQL returns a parsing configuration that is appropriate for
+// parsing PostgreSQL and CockroachDB SQL.
+func ConfigPostgreSQL() Config {
+	return Config{
+		DollarNumber:   true,
+		DollarQuotes:   true,
+		UAmpPrefix:     true,
+		EscapedStrings: true,
+	}
 }
 
-// TokenizeMySQL breaks up MySQL / MariaDB / SingleStore SQL strings into
-// Token objects.
-func TokenizeMySQL(s string) Tokens {
-	return Tokenize(s, MySQLConfig())
-}
-
-// TokenizePostgreSQL breaks up PostgreSQL / CockroachDB SQL strings into
-// Token objects.
-func TokenizePostgreSQL(s string) Tokens {
-	return Tokenize(s, PostgreSQLConfig())
+// ConfigSQLite returns a parsing configuration that is appropriate for parsing
+// SQLite.
+func ConfigSQLite() Config {
+	return Config{
+		DollarNumber: true,
+	}
 }
 
 const debug = false
@@ -363,7 +209,7 @@ BaseState:
 			}
 			token(Punctuation)
 		case '\'':
-			if config.NoticeLiteralBackslashEscape {
+			if config.LiteralBackslashEscape {
 				goto EscapedSingleQuoteString
 			}
 			goto SingleQuoteString
@@ -375,17 +221,17 @@ BaseState:
 			}
 			token(Punctuation)
 		case '#':
-			if config.NoticeHashComment {
+			if config.HashComment {
 				goto SkipToEOL
 			}
-			if config.NoticeIdentifiers {
+			if config.Identifiers {
 				goto Identifier
 			}
 			token(Punctuation)
 		case '@':
-			if config.NoticeAtWord {
+			if config.AtWord {
 				goto AtWordStart
-			} else if config.NoticeIdentifiers {
+			} else if config.Identifiers {
 				goto Identifier
 			} else {
 				token(Punctuation)
@@ -393,7 +239,7 @@ BaseState:
 		case ';':
 			token(Semicolon)
 		case '?':
-			if config.NoticeQuestionMark {
+			if config.QuestionMark {
 				token(QuestionMark)
 			} else {
 				token(Punctuation)
@@ -403,7 +249,7 @@ BaseState:
 		case '.':
 			goto PossibleNumber
 		case ':':
-			if config.NoticeColonWord {
+			if config.ColonWord {
 				goto ColonWordStart
 			}
 			token(Punctuation)
@@ -414,35 +260,35 @@ BaseState:
 			// $1
 			// $seq$ stuff $seq$
 			// $$stuff$$
-			if config.NoticeDollarQuotes || config.NoticeDollarNumber {
+			if config.DollarQuotes || config.DollarNumber {
 				goto Dollar
 			}
 			token(Punctuation)
 		case 'U':
 			// U&'d\0061t\+000061'
-			if config.NoticeUAmpPrefix && i+1 < len(s) && s[i] == '&' && s[i+1] == '\'' {
+			if config.UAmpPrefix && i+1 < len(s) && s[i] == '&' && s[i+1] == '\'' {
 				i += 2
 				goto SingleQuoteString
 			}
 			goto Word
 		case 'x', 'X':
 			// X'1f' x'1f'
-			if config.NoticeHexNumbers && i < len(s) && s[i] == '\'' {
+			if config.HexNumbers && i < len(s) && s[i] == '\'' {
 				i++
 				goto QuotedHexNumber
 			}
 			goto Word
 		case 'b', 'B':
-			if config.NoticeBinaryNumbers && i < len(s) && s[i] == '\'' {
+			if config.BinaryNumbers && i < len(s) && s[i] == '\'' {
 				i++
 				goto QuotedBinaryNumber
 			}
 			goto Word
 		case 'n', 'N':
-			if config.NoticeNotionalStrings && i < len(s)-1 {
+			if config.NotionalStrings && i < len(s)-1 {
 				switch s[i] {
 				case 'q', 'Q':
-					if config.NoticeDeliminatedStrings && i < len(s)-2 && s[i+1] == '\'' {
+					if config.DeliminatedStrings && i < len(s)-2 && s[i+1] == '\'' {
 						i += 2
 						goto DeliminatedString
 					}
@@ -453,7 +299,7 @@ BaseState:
 			}
 			goto Word
 		case 'e', 'E':
-			if config.NoticeEscapedStrings && i < len(s)-1 {
+			if config.EscapedStrings && i < len(s)-1 {
 				if s[i] == '\'' {
 					i++
 					goto EscapedSingleQuoteString
@@ -461,7 +307,7 @@ BaseState:
 			}
 			goto Word
 		case 'q', 'Q':
-			if config.NoticeDeliminatedStrings && i < len(s) && s[i] == '\'' {
+			if config.DeliminatedStrings && i < len(s) && s[i] == '\'' {
 				i++
 				goto DeliminatedString
 			}
@@ -477,11 +323,11 @@ BaseState:
 			// by unicode.IsLetter()
 			goto Word
 		case '0':
-			if config.NoticeHexNumbers && i < len(s) && s[i] == 'x' {
+			if config.HexNumbers && i < len(s) && s[i] == 'x' {
 				i++
 				goto HexNumber
 			}
-			if config.NoticeBinaryNumbers && i < len(s) && s[i] == 'b' {
+			if config.BinaryNumbers && i < len(s) && s[i] == 'b' {
 				i++
 				goto BinaryNumber
 			}
@@ -613,7 +459,7 @@ Word:
 			i++
 			continue
 		case '#', '@', '$':
-			if config.NoticeIdentifiers {
+			if config.Identifiers {
 				goto Identifier
 			}
 			token(Word)
@@ -627,7 +473,7 @@ Word:
 			token(Word)
 			goto BaseState
 		case '\'':
-			if config.NoticeCharsetLiteral {
+			if config.CharsetLiteral {
 				switch s[tokenStart] {
 				case 'n', 'N':
 					if i-tokenStart == 1 {
@@ -774,7 +620,7 @@ AtWordStart:
 			i++
 			goto AtWord
 		default:
-			if config.NoticeIdentifiers {
+			if config.Identifiers {
 				goto Identifier
 			}
 			// @
@@ -798,7 +644,7 @@ AtWord:
 			i++
 			continue
 		case '#', '@', '$', '_':
-			if config.NoticeIdentifiers {
+			if config.Identifiers {
 				goto Identifier
 			}
 			token(AtWord)
@@ -882,7 +728,7 @@ Number:
 			token(Number)
 			goto Word
 		case 'd', 'D', 'f', 'F':
-			if !config.NoticeTypedNumbers {
+			if !config.TypedNumbers {
 				i--
 			}
 			token(Number)
@@ -936,7 +782,7 @@ NumberNoDot:
 			token(Number)
 			goto Word
 		case 'd', 'D', 'f', 'F':
-			if !config.NoticeTypedNumbers {
+			if !config.TypedNumbers {
 				i--
 			}
 			token(Number)
@@ -975,7 +821,7 @@ Exponent:
 		case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
 			goto ExponentConfirmed
 		case 'd', 'D', 'f', 'F':
-			if !config.NoticeTypedNumbers {
+			if !config.TypedNumbers {
 				i--
 			}
 			token(Number)
@@ -1015,7 +861,7 @@ ExponentConfirmed:
 		case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
 			// okay
 		case 'd', 'D', 'f', 'F':
-			if !config.NoticeTypedNumbers {
+			if !config.TypedNumbers {
 				i--
 			}
 			token(Number)
@@ -1241,7 +1087,7 @@ Dollar:
 	firstDollarEnd = i
 	if i < len(s) {
 		c := s[i]
-		if config.NoticeDollarQuotes {
+		if config.DollarQuotes {
 			if c == '$' {
 				e := strings.Index(s[i+1:], "$$")
 				if e == -1 {
@@ -1258,7 +1104,6 @@ Dollar:
 			if unicode.IsLetter(r) {
 				i += w
 				for i < len(s) {
-					// nolint:govet
 					c := s[i]
 					r, w := utf8.DecodeRuneInString(s[i:])
 					i++
@@ -1286,7 +1131,7 @@ Dollar:
 				}
 			}
 		}
-		if config.NoticeDollarNumber {
+		if config.DollarNumber {
 			switch c {
 			case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
 				i++
