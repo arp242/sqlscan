@@ -7,9 +7,42 @@ import (
 	"unicode/utf8"
 )
 
-//go:generate enumer -type=TokenType -json
-
 type TokenType int
+
+func (s TokenType) String() string {
+	switch s {
+	case Comment:
+		return "Comment"
+	case Whitespace:
+		return "Whitespace"
+	case QuestionMark:
+		return "QuestionMark"
+	case AtSign:
+		return "AtSign"
+	case DollarNumber:
+		return "DollarNumber"
+	case ColonWord:
+		return "ColonWord"
+	case Literal:
+		return "Literal"
+	case Identifier:
+		return "Identifier"
+	case AtWord:
+		return "AtWord"
+	case Number:
+		return "Number"
+	case Semicolon:
+		return "Semicolon"
+	case Punctuation:
+		return "Punctuation"
+	case Word:
+		return "Word"
+	case Other:
+		return "Other"
+	default:
+		return "«unknown sqltoken.TokenType»"
+	}
+}
 
 const (
 	Comment TokenType = iota
