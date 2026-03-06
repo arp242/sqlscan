@@ -1,7 +1,6 @@
 package sqltoken
 
 import (
-	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -158,8 +157,6 @@ func ConfigSQLite() Config {
 	}
 }
 
-const debug = false
-
 // Tokenize breaks up SQL strings into Token objects.  No attempt is made
 // to break successive punctuation.
 func Tokenize(s string, config Config) Tokens {
@@ -181,9 +178,7 @@ func Tokenize(s string, config Config) Tokens {
 	// well do goto the natural way.
 
 	token := func(t TokenType) {
-		if debug {
-			fmt.Printf("> %s: {%s}\n", t, s[tokenStart:i])
-		}
+		// fmt.Printf("> %s: {%s}\n", t, s[tokenStart:i])
 		if i-tokenStart == 0 {
 			return
 		}
