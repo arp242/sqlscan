@@ -1,9 +1,8 @@
 package sqltoken
 
 import (
+	"reflect"
 	"testing"
-
-	"github.com/stretchr/testify/require"
 )
 
 var commonCases = []Tokens{
@@ -1233,21 +1232,25 @@ var separatePunctuationCases = []Tokens{
 }
 
 func doTests(t *testing.T, config Config, cases ...[]Tokens) {
-	for _, tcl := range cases {
-		for _, tc := range tcl {
-			tc := tc
+	for _, tt := range cases {
+		for _, tokens := range tt {
 			desc := "null"
-			if len(tc) > 0 {
-				desc = tc[0].Text
+			if len(tokens) > 0 {
+				desc = tokens[0].Text
 			}
 			t.Run(desc, func(t *testing.T) {
-				text := tc.String()
+				text := tokens.String()
 				t.Log("---------------------------------------")
 				t.Log(text)
 				t.Log("-----------------")
-				got := Tokenize(text, config)
-				require.Equal(t, text, got.String(), tc.String())
-				require.Equal(t, tc, got, tc.String())
+				have := Tokenize(text, config)
+
+				if text != have.String() {
+					t.Errorf("\ntext: %s\nhave: %s", text, have.String())
+				}
+				if !reflect.DeepEqual(tokens, have) {
+					t.Errorf("\ntokens: %v\nhave: %v", tokens, have)
+				}
 			})
 		}
 	}
