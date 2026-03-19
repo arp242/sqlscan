@@ -238,7 +238,7 @@ func TestTokenize(t *testing.T) {
 		t.Run(cfg.name, func(t *testing.T) {
 			for _, tt := range tests["common"] {
 				t.Run("common-"+tt[0], func(t *testing.T) {
-					have := Tokenize(tt[1], cfg.cfg).String()
+					have := Collect(Tokenize(tt[1], cfg.cfg)).String()
 					if have != tt[1] {
 						t.Fatalf("\nhave: %q\nwant: %q", have, tt[1])
 					}
@@ -246,7 +246,7 @@ func TestTokenize(t *testing.T) {
 			}
 			for _, tt := range tests[cfg.name] {
 				t.Run(cfg.name+"-"+tt[0], func(t *testing.T) {
-					have := Tokenize(tt[1], cfg.cfg).String()
+					have := Collect(Tokenize(tt[1], cfg.cfg)).String()
 					if have != tt[1] {
 						t.Fatalf("\nhave: %q\nwant: %q", have, tt[1])
 					}
@@ -362,7 +362,7 @@ func TestTokens(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run("", func(t *testing.T) {
-			have := Tokenize(tt.in, c)
+			have := Collect(Tokenize(tt.in, c))
 			if !reflect.DeepEqual(have, tt.want) {
 				t.Fatalf("\nhave:\n%s\nwant:\n%s", pr(have), pr(tt.want))
 			}
@@ -370,5 +370,116 @@ func TestTokens(t *testing.T) {
 				t.Fatalf("Doesn't roundtrip\nhave: %q\nwant: %q", h, tt.in)
 			}
 		})
+	}
+}
+
+var bench = `
+-- analyze
+select pid, relname, phase, 'ANALYZE' as command, jsonb_build_object(
+	'sample_blks_total',         sample_blks_total,
+	'sample_blks_scanned',       sample_blks_scanned,
+	'ext_stats_total',           ext_stats_total,
+	'ext_stats_computed',        ext_stats_computed,
+	'child_tables_total',        child_tables_total,
+	'child_tables_done',         child_tables_done,
+	'current_child_table_relid', current_child_table_relid
+) as status
+from pg_stat_progress_analyze
+join pg_stat_all_tables using(relid)
+
+-- basebackup
+union select pid, 'n/a' as relname, phase, 'n/a' as command, jsonb_build_object(
+	'backup_total',         backup_total,
+	'backup_streamed',      backup_streamed,
+	'tablespaces_total',    tablespaces_total,
+	'tablespaces_streamed', tablespaces_streamed
+) as status
+from pg_stat_progress_basebackup
+
+-- cluster
+union select pid, relname, phase, 'CLUSTER' as command, jsonb_build_object(
+	'heap_tuples_scanned', heap_tuples_scanned,
+	'heap_tuples_written', heap_tuples_written,
+	'heap_blks_total',     heap_blks_total,
+	'heap_blks_scanned',   heap_blks_scanned,
+	'index_rebuild_count', index_rebuild_count
+) as status
+from pg_stat_progress_cluster
+join pg_stat_all_tables using(relid)
+
+-- copy
+union select pid, relname, 'n/a' as phase, command, jsonb_build_object(
+	'type',             type,
+	'bytes_processed',  bytes_processed,
+	'bytes_total',      bytes_total,
+	'tuples_processed', tuples_processed,
+	'tuples_excluded',  tuples_excluded,
+	'tuples_skipped',   tuples_skipped
+) as status
+from pg_stat_progress_copy
+join pg_stat_all_tables using(relid)
+
+-- create_index
+union select pid, relname, phase, command, jsonb_build_object(
+	'lockers_total',      lockers_total,
+	'lockers_done',       lockers_done,
+	'current_locker_pid', current_locker_pid,
+	'blocks_total',       blocks_total,
+	'blocks_done',        blocks_done,
+	'tuples_total',       tuples_total,
+	'tuples_done',        tuples_done,
+	'partitions_total',   partitions_total,
+	'partitions_done',    partitions_done
+) as status
+from pg_stat_progress_create_index
+join pg_stat_all_tables using(relid)
+
+-- vacuum
+union select pid, relname, phase, 'VACUUM' as command, jsonb_build_object(
+	'heap_blks_total',      heap_blks_total,
+	'heap_blks_scanned',    heap_blks_scanned,
+	'heap_blks_vacuumed',   heap_blks_vacuumed,
+	'index_vacuum_count',   index_vacuum_count,
+	'max_dead_tuple_bytes', max_dead_tuple_bytes,
+	'dead_tuple_bytes',     dead_tuple_bytes,
+	'num_dead_item_ids',    num_dead_item_ids,
+	'indexes_total',        indexes_total,
+	'indexes_processed',    indexes_processed
+) as status
+from pg_stat_progress_vacuum
+join pg_stat_all_tables using(relid)
+`
+
+func BenchmarkTokenize(b *testing.B) {
+	b.Run("full", func(b *testing.B) {
+		for b.Loop() {
+			for t := range Tokenize(bench, ConfigPostgreSQL) {
+				_ = t
+			}
+		}
+	})
+	b.Run("up to union", func(b *testing.B) {
+		for b.Loop() {
+			for t := range Tokenize(bench, ConfigPostgreSQL) {
+				if t.Type == Word && t.Text == "union" {
+					break
+				}
+			}
+		}
+	})
+	b.Run("tag", func(b *testing.B) {
+		for b.Loop() {
+			for t := range Tokenize(bench, ConfigPostgreSQL) {
+				if t.Type == Word {
+					break
+				}
+			}
+		}
+	})
+}
+
+func BenchmarkCollect(b *testing.B) {
+	for b.Loop() {
+		_ = Collect(Tokenize(bench, ConfigPostgreSQL))
 	}
 }
