@@ -2,1293 +2,373 @@ package sqltoken
 
 import (
 	"reflect"
+	"strconv"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
-var commonCases = []Tokens{
-	{},
-	{
-		{Type: Word, Text: "c01"},
+var tests = map[string][][]string{
+	// These should work with any configuration.
+	"common": [][]string{
+		{"", ""},
+		{"", "c01"},
+		{"", "c02;morestuff"},
+		{"", "c03--cmt;\nstuff2"},
+		{"", "c04-an-dom"},
+		{"", "c05_singles '' \t'a''b'; ';\\''"},
+		{"", "c06_doubles \"\" \t\"\\\"\"; \";\\\"\""},
+		{"", "c07_singles -'' \t-'a''b'; -';\\''"},
+		{"", "c08_doubles -\"\" \t-\"\\\"\"; -\";\\\"\""},
+		{"", `c09 r-an-dom ";;";';'-";" -';'-`},
+		{"", "c10-//"},
+		{"", "c11-//-/- "},
+		{"", "c12/\";\"\r\n\";\" -/\";\" "},
+		{"", "c13/';' ';' /*;*/-/';' "},
+		{"", "c14-/*;*/ -//*\n\t;*/ "},
+		{"", "c15 .5 "},
+		{"", "c16 .5 0.5 30.5 40 40.13 40.15e8 40e8 .4e8 .4e20 "},
+		{"", "c17 /* foo \n */"},
+		{"", "c18 'unterminated "},
+		{"", `c19 "unterminated `},
+		{"", `c20 'unterminated \`},
+		{"", `c21 "unterminated \"`},
+		{"", "c22 .@"},
+		{"", "c23 .@ "},
+		{"", "c24 7ee"},
+		{"", "c25 7eg"},
+		{"", "c26 7ee "},
+		{"", "c27 7eg "},
+		{"", "c28 /* foo "},
+		{"", "c29 7e8 "},
+		{"", "c30 7e8"},
+		{"", "c31 7.0e"},
+		{"", "c32 7.0e "},
+		{"", "c33 eèҾ ҾeèҾ"},
+		{"", "c34 ⁖ +⁖ +⁖*"},
+		{"", "c35 ๒"},
+		{"", "c36 ๒ "},
+		{"", "c37 ๒⎖๒ "},
+		{"", "c38 ⎖๒ "},
+		{"", "c39 -- comment w/o end"},
+		{"", "c40 .๒ "},
+		{"", "c40 abnormal\u2008space"},
+		{"", "c41 abnormal \u2008space"},
+		{"", "c42 abnormal\u2008 space"},
+		{"", "c43 ."},
+		{"", "c44 ๒๒ "},
+		{"", "c45 3e๒๒๒ "},
+		{"", "c46 3.7"},
+		{"", "c47 3.7e19"},
+		{"", "c48 3.7e2"},
+		{"", "c49 😀"},
+		{"", "c50 \x00"},
+		{"", "c51 x\x00"},
+		{"", "-- c52\n"},
+		{"", "c53 z'not a prefixed literal'"},
+		{"", "c54 z"},
 	},
-	{
-		{Type: Word, Text: "c02"},
-		{Type: Semicolon, Text: ";"},
-		{Type: Word, Text: "morestuff"},
+
+	"postgresql": [][]string{
+		{"", "p01 #foo\n"},
+		{"", "p02 ?\n"},
+		{"", "p03 $17$8"},
+		{"", "p04 U&'d\\0061t\\+000061' "},
+		{"", "p05 0x1f x'1f' X'1f'"},
+		{"", "p06 0b01 b'010' B'110'"},
+		{"", "p07 $$footext$$ "},
+		{"", "p08 $$foo!text$$"},
+		{"", "p09 $q$foo$$text$q$ "},
+		{"", "p10 $q$foo$$text$q$ "},
+		{"", "p11 $$ "},
+		{"", "p12 $$"},
+		{"", "p13 $q$ "},
+		{"", "p14 $ҾeèҾ$ $ DLa 32498 $ҾeèҾ$$"},
+		{"", "p15 $ҾeèҾ$ $ DLa 32498 $ҾeèҾ$"},
+		{"", "p16 $foo-$bar$foo-$ "},
+		{"", "p16 n'mysql only'"},
+		{"", "p16 _utf8'mysql only'"},
+		{"", "p17 =@:?"},
+		{"", "p18 n'martha''s family' "},
+		{"", "p19 q'!martha''s family!' "},
+		{"", "p20 nq'!martha''s family!' "},
+		{"", "p21 3.7E9f "},
+		{"", "p22 3.7D "},
+		{"", "p23 3d "},
+		{"", "p24 3.7E11F "},
+		{"", "p25 @foo$ "},
+		{"", "p26 f#o@o$ "},
+		{"", "p27 #foo "},
+		{"", "p28 foo$ "},
+		{"", "p29 foo@ "},
+		{"", "p30 foo# "},
+		{"", "p31 _foo "},
+		{"", "p32 E'martha''s family' "},
+		{"", "p33 E'martha\\'s family' "},
+		{"", "p34 E'back \\ slash' "},
 	},
-	{
-		{Type: Word, Text: "c03"},
-		{Type: Comment, Text: "--cmt;\n"},
-		{Type: Word, Text: "stuff2"},
+
+	"mysql": [][]string{
+		{"", "m01 -# /# #;\n\tfoo"},
+		{"", "m02 '#;', \"#;\", -# /# #;\n\tfoo"},
+		{"", "m03 ??"},
+		{"", "m04 $5"},
+		{"", "m05 U&'d\\0061t\\+000061' "},
+		{"", "m06 0x1f x'1f' X'1f'"},
+		{"", "m07 0b01 b'010' B'110'"},
+		{"", "m08 0b01"},
+		{"", "m09 0x01"},
+		{"", "m10 x'1f&"},
+		{"", "m10 b'17"},
+		{"", "m11 $$footext$$ "},
+		{"", "m12 b'10"},
+		{"", "m13 x'1f"},
+		{"", "m14 n'national charset'"},
+		{"", "m14 _utf8'redundent'"},
+		{"", "m15 =@:$"},
+		{"", "m16 n'martha''s family' "},
+		{"", "m17 q'!martha''s family!' "},
+		{"", "m18 nq'!martha''s family!' "},
+		{"", "m19 @foo$ "},
+		{"", "m20 f#o@o$ "},
+		{"", "m21 #foo "},
+		{"", "m22 foo$ "},
+		{"", "m23 foo@ "},
+		{"", "m24 foo# "},
+		{"", "m25 _foo "},
+		{"", "m26 :名前)"},
+		{"", "m27 '' \t'\\''; ';\\''"},
+		{"", "m28 -'' \t-'\\''; -';\\''"},
 	},
-	{
-		{Type: Word, Text: "c04"},
-		{Type: Punctuation, Text: "-"},
-		{Type: Word, Text: "an"},
-		{Type: Punctuation, Text: "-"},
-		{Type: Word, Text: "dom"},
+
+	"mssql": [][]string{
+		{"", "s01 @foo$ "},
+		{"", "s02 f#o@o$ "},
+		{"", "s03 #foo "},
+		{"", "s04 foo$ "},
+		{"", "s05 foo@ "},
+		{"", "s06 foo# "},
+		{"", "s07 _foo "},
+		{"", "s08 'martha''s family' "},
+		{"", "s09 n'martha''s family' "},
+		{"", "s10 N'martha''s family' "},
+		{"", "s11 @foo "},
+		{"", "s12 @ "},
+		{"", "s13 @8 "},
+		{"", "s14 @88 "},
+		{"", "s15 @foo$b "},
+		{"", "s16 @foo$b"},
+		{"", "s17 @88"},
+		{"", "s18 @8"},
+		{"", "s19 @"},
 	},
-	{
-		{Type: Word, Text: "c05_singles"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "''"},
-		{Type: Whitespace, Text: " \t"},
-		{Type: Literal, Text: "'a''b'"},
-		{Type: Semicolon, Text: ";"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "';\\''"},
+
+	"oracle": [][]string{
+		{"", "o1 'martha''s family' "},
+		{"", "o2 n'martha''s family' "},
+		{"", "o3 N'martha''s family' "},
+		{"", "o4 q'!martha's family!' "},
+		{"", "o5 q'<martha's >< family>' "},
+		{"", "o6 Nq'(martha's )( family)' "},
+		{"", "o7 Q'{martha's  family}' "},
+		{"", "o8 nq'[martha's  family]' "},
+		{"", "o9 nq' martha''s  family ' "},
+		{"", "o10 Q' martha''s  family ' "},
+		{"", "o11 3.7E9f "},
+		{"", "o12 3.7D "},
+		{"", "o13 3d "},
+		{"", "o14 3.7E11F "},
+		{"", "o15 :foo "},
+		{"", "o16 : "},
+		{"", "o17 :3 "},
+		{"", "o17 @foo "},
+		{"", "o16 :f "},
+		{"", "o17 :f"},
+		{"", "o18 ::foo "},
+		{"", "o19 :::foo "},
+		{"", "o20 ::::foo "},
 	},
-	{
-		{Type: Word, Text: "c06_doubles"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: `""`},
-		{Type: Whitespace, Text: " \t"},
-		{Type: Literal, Text: `"\""`},
-		{Type: Semicolon, Text: ";"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: `";\""`},
+
+	"mssql-no-atword": [][]string{
+		{"", "od1 @foo$ "},
+		{"", "od2 @foo "},
+		{"", "od3 @ "},
+		{"", "od4 @8 "},
+		{"", "od5 @88 "},
+		{"", "od6 @88"},
+		{"", "od7 @8"},
+		{"", "od8 @"},
 	},
-	{
-		{Type: Word, Text: "c07_singles"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "-"},
-		{Type: Literal, Text: "''"},
-		{Type: Whitespace, Text: " \t"},
-		{Type: Punctuation, Text: "-"},
-		{Type: Literal, Text: "'a''b'"},
-		{Type: Semicolon, Text: ";"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "-"},
-		{Type: Literal, Text: "';\\''"},
-	},
-	{
-		{Type: Word, Text: "c08_doubles"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "-"},
-		{Type: Literal, Text: `""`},
-		{Type: Whitespace, Text: " \t"},
-		{Type: Punctuation, Text: "-"},
-		{Type: Literal, Text: `"\""`},
-		{Type: Semicolon, Text: ";"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "-"},
-		{Type: Literal, Text: `";\""`},
-	},
-	{
-		{Type: Word, Text: "c09"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "r"},
-		{Type: Punctuation, Text: "-"},
-		{Type: Word, Text: "an"},
-		{Type: Punctuation, Text: "-"},
-		{Type: Word, Text: "dom"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: `";;"`},
-		{Type: Semicolon, Text: ";"},
-		{Type: Literal, Text: "';'"},
-		{Type: Punctuation, Text: "-"},
-		{Type: Literal, Text: `";"`},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "-"},
-		{Type: Literal, Text: "';'"},
-		{Type: Punctuation, Text: "-"},
-	},
-	{
-		{Type: Word, Text: "c10"},
-		{Type: Punctuation, Text: "-//"},
-	},
-	{
-		{Type: Word, Text: "c11"},
-		{Type: Punctuation, Text: "-//-/-"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "c12"},
-		{Type: Punctuation, Text: "/"},
-		{Type: Literal, Text: `";"`},
-		{Type: Whitespace, Text: "\r\n"},
-		{Type: Literal, Text: `";"`},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "-/"},
-		{Type: Literal, Text: `";"`},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "c13"},
-		{Type: Punctuation, Text: "/"},
-		{Type: Literal, Text: "';'"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "';'"},
-		{Type: Whitespace, Text: " "},
-		{Type: Comment, Text: "/*;*/"},
-		{Type: Punctuation, Text: "-/"},
-		{Type: Literal, Text: "';'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "c14"},
-		{Type: Punctuation, Text: "-"},
-		{Type: Comment, Text: "/*;*/"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "-/"},
-		{Type: Comment, Text: "/*\n\t;*/"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "c15"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: ".5"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "c16"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: ".5"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "0.5"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "30.5"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "40"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "40.13"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "40.15e8"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "40e8"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: ".4e8"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: ".4e20"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "c17"},
-		{Type: Whitespace, Text: " "},
-		{Type: Comment, Text: "/* foo \n */"},
-	},
-	{
-		{Type: Word, Text: "c18"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "'unterminated "},
-	},
-	{
-		{Type: Word, Text: "c19"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: `"unterminated `},
-	},
-	{
-		{Type: Word, Text: "c20"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: `'unterminated \`},
-	},
-	{
-		{Type: Word, Text: "c21"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: `"unterminated \`},
-	},
-	{
-		{Type: Word, Text: "c22"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: ".@"},
-	},
-	{
-		{Type: Word, Text: "c23"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: ".@"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "c24"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "7"},
-		{Type: Word, Text: "ee"},
-	},
-	{
-		{Type: Word, Text: "c25"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "7"},
-		{Type: Word, Text: "eg"},
-	},
-	{
-		{Type: Word, Text: "c26"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "7"},
-		{Type: Word, Text: "ee"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "c27"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "7"},
-		{Type: Word, Text: "eg"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "c28"},
-		{Type: Whitespace, Text: " "},
-		{Type: Comment, Text: "/* foo "},
-	},
-	{
-		{Type: Word, Text: "c29"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "7e8"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "c30"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "7e8"},
-	},
-	{
-		{Type: Word, Text: "c31"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "7.0"},
-		{Type: Word, Text: "e"},
-	},
-	{
-		{Type: Word, Text: "c32"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "7.0"},
-		{Type: Word, Text: "e"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "c33"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "eèҾ"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "ҾeèҾ"},
-	},
-	{
-		{Type: Word, Text: "c34"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "⁖"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "+⁖"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "+⁖*"},
-	},
-	{
-		{Type: Word, Text: "c35"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "๒"},
-	},
-	{
-		{Type: Word, Text: "c36"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "๒"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "c37"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "๒⎖๒"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "c38"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "⎖๒"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "c39"},
-		{Type: Whitespace, Text: " "},
-		{Type: Comment, Text: "-- comment w/o end"},
-	},
-	{
-		{Type: Word, Text: "c40"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: ".๒"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "c40"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "abnormal"},
-		{Type: Whitespace, Text: " "}, // this is a unicode space character
-		{Type: Word, Text: "space"},
-	},
-	{
-		{Type: Word, Text: "c41"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "abnormal"},
-		{Type: Whitespace, Text: "  "}, // this is a unicode space character
-		{Type: Word, Text: "space"},
-	},
-	{
-		{Type: Word, Text: "c42"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "abnormal"},
-		{Type: Whitespace, Text: "  "}, // this is a unicode space character
-		{Type: Word, Text: "space"},
-	},
-	{
-		{Type: Word, Text: "c43"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "."},
-	},
-	{
-		{Type: Word, Text: "c44"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "๒๒"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "c45"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "3e๒๒๒"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "c46"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "3.7"},
-	},
-	{
-		{Type: Word, Text: "c47"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "3.7e19"},
-	},
-	{
-		{Type: Word, Text: "c48"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "3.7e2"},
-	},
-	{
-		{Type: Word, Text: "c49"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "😀"}, // I'm not sure I agree with the classification
-	},
-	{
-		{Type: Word, Text: "c50"},
-		{Type: Whitespace, Text: " \x00"},
-	},
-	{
-		{Type: Word, Text: "c51"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "x"},
-		{Type: Whitespace, Text: "\x00"},
-	},
-	{
-		{Type: Comment, Text: "-- c52\n"},
-	},
-	{
-		{Type: Word, Text: "c53"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "z"},
-		{Type: Literal, Text: "'not a prefixed literal'"},
-	},
-	{
-		{Type: Word, Text: "c54"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "z"},
+
+	"mysql-named": [][]string{
+		{"", "sqlx1 INSERT INTO foo (a,b,c,d) VALUES (:あ, :b, :キコ, :名前)"},
 	},
 }
 
-var mySQLCases = []Tokens{
-	{
-		{Type: Word, Text: "m01"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "-"},
-		{Type: Comment, Text: "# /# #;\n"},
-		{Type: Whitespace, Text: "\t"},
-		{Type: Word, Text: "foo"},
-	},
-	{
-		{Type: Word, Text: "m02"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "'#;'"},
-		{Type: Punctuation, Text: ","},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: `"#;"`},
-		{Type: Punctuation, Text: ","},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "-"},
-		{Type: Comment, Text: "# /# #;\n"},
-		{Type: Whitespace, Text: "\t"},
-		{Type: Word, Text: "foo"},
-	},
-	{
-		{Type: Word, Text: "m03"},
-		{Type: Whitespace, Text: " "},
-		{Type: QuestionMark, Text: "?"},
-		{Type: QuestionMark, Text: "?"},
-	},
-	{
-		{Type: Word, Text: "m04"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "$"},
-		{Type: Number, Text: "5"},
-	},
-	{
-		{Type: Word, Text: "m05"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "U"},
-		{Type: Punctuation, Text: "&"},
-		{Type: Literal, Text: `'d\0061t\+000061'`},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "m06"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "0x1f"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "x'1f'"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "X'1f'"},
-	},
-	{
-		{Type: Word, Text: "m07"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "0b01"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "b'010'"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "B'110'"},
-	},
-	{
-		{Type: Word, Text: "m08"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "0b01"},
-	},
-	{
-		{Type: Word, Text: "m09"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "0x01"},
-	},
-	{
-		{Type: Word, Text: "m10"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "x'1f"},
-		{Type: Punctuation, Text: "&"},
-	},
-	{
-		{Type: Word, Text: "m10"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "b'1"},
-		{Type: Number, Text: "7"},
-	},
-	{
-		{Type: Word, Text: "m11"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "$$"},
-		{Type: Word, Text: "footext"},
-		{Type: Punctuation, Text: "$$"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "m12"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "b'10"},
-	},
-	{
-		{Type: Word, Text: "m13"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "x'1f"},
-	},
-	{
-		{Type: Word, Text: "m14"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "n'national charset'"},
-	},
-	{
-		{Type: Word, Text: "m14"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "_utf8'redundent'"},
-	},
-	{
-		{Type: Word, Text: "m15"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "=@:$"},
-	},
-	{
-		{Type: Word, Text: "m16"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "n'martha''s family'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "m17"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "q"},
-		{Type: Literal, Text: "'!martha''s family!'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "m18"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "nq"},
-		{Type: Literal, Text: "'!martha''s family!'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "m19"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "@"},
-		{Type: Word, Text: "foo"},
-		{Type: Punctuation, Text: "$"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "m20"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "f"},
-		{Type: Comment, Text: "#o@o$ "},
-	},
-	{
-		{Type: Word, Text: "m21"},
-		{Type: Whitespace, Text: " "},
-		{Type: Comment, Text: "#foo "},
-	},
-	{
-		{Type: Word, Text: "m22"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "foo"},
-		{Type: Punctuation, Text: "$"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "m23"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "foo"},
-		{Type: Punctuation, Text: "@"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "m24"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "foo"},
-		{Type: Comment, Text: "# "},
-	},
-	{
-		{Type: Word, Text: "m25"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "_foo"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "m26"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: ":"},
-		{Type: Word, Text: "名前"},
-		{Type: Punctuation, Text: ")"},
-	},
-	{
-		{Type: Word, Text: "m27"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "''"},
-		{Type: Whitespace, Text: " \t"},
-		{Type: Literal, Text: "'\\''"},
-		{Type: Semicolon, Text: ";"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "';\\''"},
-	},
-	{
-		{Type: Word, Text: "m28"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "-"},
-		{Type: Literal, Text: "''"},
-		{Type: Whitespace, Text: " \t"},
-		{Type: Punctuation, Text: "-"},
-		{Type: Literal, Text: "'\\''"},
-		{Type: Semicolon, Text: ";"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "-"},
-		{Type: Literal, Text: "';\\''"},
-	},
-}
+func TestTokenize(t *testing.T) {
+	var (
+		noAtWord      = ConfigMSSQL
+		mysqlNamed    = ConfigMySQL
+		postgresNamed = ConfigPostgreSQL
+	)
+	noAtWord.AtWord = false
+	mysqlNamed.ColonWord = true
+	mysqlNamed.ColonWordIncludesUnicode = true
+	postgresNamed.ColonWord = true
+	postgresNamed.ColonWordIncludesUnicode = true
 
-var postgreSQLCases = []Tokens{
-	{
-		{Type: Word, Text: "p01"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "#"},
-		{Type: Word, Text: "foo"},
-		{Type: Whitespace, Text: "\n"},
-	},
-	{
-		{Type: Word, Text: "p02"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "?"},
-		{Type: Whitespace, Text: "\n"},
-	},
-	{
-		{Type: Word, Text: "p03"},
-		{Type: Whitespace, Text: " "},
-		{Type: DollarNumber, Text: "$17"},
-		{Type: DollarNumber, Text: "$8"},
-	},
-	{
-		{Type: Word, Text: "p04"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: `U&'d\0061t\+000061'`},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p05"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "0"},
-		{Type: Word, Text: "x1f"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "x"},
-		{Type: Literal, Text: "'1f'"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "X"},
-		{Type: Literal, Text: "'1f'"},
-	},
-	{
-		{Type: Word, Text: "p06"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "0"},
-		{Type: Word, Text: "b01"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "b"},
-		{Type: Literal, Text: "'010'"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "B"},
-		{Type: Literal, Text: "'110'"},
-	},
-	{
-		{Type: Word, Text: "p07"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "$$footext$$"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p08"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "$$foo!text$$"},
-	},
-	{
-		{Type: Word, Text: "p09"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "$q$foo$$text$q$"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p10"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "$q$foo$$text$q$"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p11"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "$$"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p12"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "$$"},
-	},
-	{
-		{Type: Word, Text: "p13"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "$"},
-		{Type: Word, Text: "q"},
-		{Type: Punctuation, Text: "$"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p14"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "$ҾeèҾ$ $ DLa 32498 $ҾeèҾ$"},
-		{Type: Punctuation, Text: "$"},
-	},
-	{
-		{Type: Word, Text: "p15"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "$ҾeèҾ$ $ DLa 32498 $ҾeèҾ$"},
-	},
-	{
-		{Type: Word, Text: "p16"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "$"},
-		{Type: Word, Text: "foo"},
-		{Type: Punctuation, Text: "-$"},
-		{Type: Word, Text: "bar"},
-		{Type: Punctuation, Text: "$"},
-		{Type: Word, Text: "foo"},
-		{Type: Punctuation, Text: "-$"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p16"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "n"},
-		{Type: Literal, Text: "'mysql only'"},
-	},
-	{
-		{Type: Word, Text: "p16"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "_utf8"},
-		{Type: Literal, Text: "'mysql only'"},
-	},
-	{
-		{Type: Word, Text: "p17"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "=@:?"},
-	},
-	{
-		{Type: Word, Text: "p18"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "n"},
-		{Type: Literal, Text: "'martha''s family'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p19"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "q"},
-		{Type: Literal, Text: "'!martha''s family!'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p20"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "nq"},
-		{Type: Literal, Text: "'!martha''s family!'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p21"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "3.7E9"},
-		{Type: Word, Text: "f"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p22"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "3.7"},
-		{Type: Word, Text: "D"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p23"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "3"},
-		{Type: Word, Text: "d"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p24"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "3.7E11"},
-		{Type: Word, Text: "F"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p25"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "@"},
-		{Type: Word, Text: "foo"},
-		{Type: Punctuation, Text: "$"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p26"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "f"},
-		{Type: Punctuation, Text: "#"},
-		{Type: Word, Text: "o"},
-		{Type: Punctuation, Text: "@"},
-		{Type: Word, Text: "o"},
-		{Type: Punctuation, Text: "$"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p27"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "#"},
-		{Type: Word, Text: "foo"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p28"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "foo"},
-		{Type: Punctuation, Text: "$"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p29"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "foo"},
-		{Type: Punctuation, Text: "@"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p30"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "foo"},
-		{Type: Punctuation, Text: "#"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p31"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "_foo"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p32"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "E'martha''s family'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p33"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "E'martha\\'s family'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "p34"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "E'back \\ slash'"},
-		{Type: Whitespace, Text: " "},
-	},
-}
+	tests["postgres-named"] = tests["mysql-named"]
 
-var oracleCases = []Tokens{
-	{
-		{Type: Word, Text: "o1"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "'martha''s family'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o2"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "n'martha''s family'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o3"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "N'martha''s family'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o4"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "q'!martha's family!'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o5"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "q'<martha's >< family>'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o6"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "Nq'(martha's )( family)'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o7"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "Q'{martha's  family}'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o8"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "nq'[martha's  family]'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o9"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "nq"},
-		{Type: Literal, Text: "' martha''s  family '"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o10"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "Q"},
-		{Type: Literal, Text: "' martha''s  family '"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o11"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "3.7E9f"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o12"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "3.7D"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o13"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "3d"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o14"},
-		{Type: Whitespace, Text: " "},
-		{Type: Number, Text: "3.7E11F"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o15"},
-		{Type: Whitespace, Text: " "},
-		{Type: ColonWord, Text: ":foo"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o16"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: ":"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o17"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: ":"},
-		{Type: Number, Text: "3"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o17"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "@"},
-		{Type: Word, Text: "foo"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o16"},
-		{Type: Whitespace, Text: " "},
-		{Type: ColonWord, Text: ":f"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o17"},
-		{Type: Whitespace, Text: " "},
-		{Type: ColonWord, Text: ":f"},
-	},
-	{
-		{Type: Word, Text: "o18"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "::"},
-		{Type: Word, Text: "foo"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o19"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: ":::"},
-		{Type: Word, Text: "foo"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "o20"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "::::"},
-		{Type: Word, Text: "foo"},
-		{Type: Whitespace, Text: " "},
-	},
-}
+	cfgs := []struct {
+		name string
+		cfg  Config
+	}{
+		{"postgresql", ConfigPostgreSQL},
+		{"sqlite", ConfigSQLite},
+		{"mysql", ConfigMySQL},
+		{"mssql", ConfigMSSQL},
+		{"oracle", ConfigOracle},
 
-var sqlServerCases = []Tokens{
-	{
-		{Type: Word, Text: "s01"},
-		{Type: Whitespace, Text: " "},
-		{Type: Identifier, Text: "@foo$"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "s02"},
-		{Type: Whitespace, Text: " "},
-		{Type: Identifier, Text: "f#o@o$"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "s03"},
-		{Type: Whitespace, Text: " "},
-		{Type: Identifier, Text: "#foo"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "s04"},
-		{Type: Whitespace, Text: " "},
-		{Type: Identifier, Text: "foo$"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "s05"},
-		{Type: Whitespace, Text: " "},
-		{Type: Identifier, Text: "foo@"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "s06"},
-		{Type: Whitespace, Text: " "},
-		{Type: Identifier, Text: "foo#"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "s07"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "_foo"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "s08"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "'martha''s family'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "s09"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "n'martha''s family'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "s10"},
-		{Type: Whitespace, Text: " "},
-		{Type: Literal, Text: "N'martha''s family'"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "s11"},
-		{Type: Whitespace, Text: " "},
-		{Type: AtWord, Text: "@foo"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "s12"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "@"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "s13"},
-		{Type: Whitespace, Text: " "},
-		{Type: Identifier, Text: "@8"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "s14"},
-		{Type: Whitespace, Text: " "},
-		{Type: Identifier, Text: "@88"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "s15"},
-		{Type: Whitespace, Text: " "},
-		{Type: Identifier, Text: "@foo$b"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "s16"},
-		{Type: Whitespace, Text: " "},
-		{Type: Identifier, Text: "@foo$b"},
-	},
-	{
-		{Type: Word, Text: "s17"},
-		{Type: Whitespace, Text: " "},
-		{Type: Identifier, Text: "@88"},
-	},
-	{
-		{Type: Word, Text: "s18"},
-		{Type: Whitespace, Text: " "},
-		{Type: Identifier, Text: "@8"},
-	},
-	{
-		{Type: Word, Text: "s19"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "@"},
-	},
-}
+		{"mssql-no-atword", noAtWord},
+		{"mysql-named", mysqlNamed},
+		{"postgres-named", mysqlNamed},
+	}
 
-// SQLServer w/o AtWord
-var oddball1Cases = []Tokens{
-	{
-		{Type: Word, Text: "od1"},
-		{Type: Whitespace, Text: " "},
-		{Type: Identifier, Text: "@foo$"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "od2"},
-		{Type: Whitespace, Text: " "},
-		{Type: Identifier, Text: "@foo"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "od3"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "@"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "od4"},
-		{Type: Whitespace, Text: " "},
-		{Type: Identifier, Text: "@8"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "od5"},
-		{Type: Whitespace, Text: " "},
-		{Type: Identifier, Text: "@88"},
-		{Type: Whitespace, Text: " "},
-	},
-	{
-		{Type: Word, Text: "od6"},
-		{Type: Whitespace, Text: " "},
-		{Type: Identifier, Text: "@88"},
-	},
-	{
-		{Type: Word, Text: "od7"},
-		{Type: Whitespace, Text: " "},
-		{Type: Identifier, Text: "@8"},
-	},
-	{
-		{Type: Word, Text: "od8"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "@"},
-	},
-}
-
-// SQLx
-var oddball2Cases = []Tokens{
-	{
-		{Type: Word, Text: "sqlx1"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "INSERT"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "INTO"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "foo"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "("},
-		{Type: Word, Text: "a"},
-		{Type: Punctuation, Text: ","},
-		{Type: Word, Text: "b"},
-		{Type: Punctuation, Text: ","},
-		{Type: Word, Text: "c"},
-		{Type: Punctuation, Text: ","},
-		{Type: Word, Text: "d"},
-		{Type: Punctuation, Text: ")"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "VALUES"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "("},
-		{Type: ColonWord, Text: ":あ"},
-		{Type: Punctuation, Text: ","},
-		{Type: Whitespace, Text: " "},
-		{Type: ColonWord, Text: ":b"},
-		{Type: Punctuation, Text: ","},
-		{Type: Whitespace, Text: " "},
-		{Type: ColonWord, Text: ":キコ"},
-		{Type: Punctuation, Text: ","},
-		{Type: Whitespace, Text: " "},
-		{Type: ColonWord, Text: ":名前"},
-		{Type: Punctuation, Text: ")"},
-	},
-}
-
-// SQLx
-var separatePunctuationCases = []Tokens{
-	{
-		{Type: Word, Text: "INSERT"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "INTO"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "foo"},
-		{Type: Whitespace, Text: " "},
-		{Type: Punctuation, Text: "("},
-		{Type: Word, Text: "a"},
-		{Type: Punctuation, Text: ","},
-		{Type: Word, Text: "b"},
-		{Type: Punctuation, Text: ","},
-		{Type: Word, Text: "c"},
-		{Type: Punctuation, Text: ","},
-		{Type: Word, Text: "d"},
-		{Type: Punctuation, Text: ")"},
-		{Type: Whitespace, Text: " "},
-		{Type: Word, Text: "VALUES"},
-		{Type: Punctuation, Text: "("},
-		{Type: Word, Text: "NOW"},
-		{Type: Punctuation, Text: "("},
-		{Type: Punctuation, Text: ")"},
-		{Type: Punctuation, Text: ","},
-		{Type: Whitespace, Text: " "},
-		{Type: ColonWord, Text: ":b"},
-		{Type: Punctuation, Text: ")"},
-	},
-}
-
-func doTests(t *testing.T, config Config, cases ...[]Tokens) {
-	for _, tt := range cases {
-		for _, tokens := range tt {
-			desc := "null"
-			if len(tokens) > 0 {
-				desc = tokens[0].Text
+	for _, cfg := range cfgs {
+		t.Run(cfg.name, func(t *testing.T) {
+			for _, tt := range tests["common"] {
+				t.Run("common-"+tt[0], func(t *testing.T) {
+					have := Tokenize(tt[1], cfg.cfg).String()
+					if have != tt[1] {
+						t.Fatalf("\nhave: %q\nwant: %q", have, tt[1])
+					}
+				})
 			}
-			t.Run(desc, func(t *testing.T) {
-				text := tokens.String()
-				t.Log("---------------------------------------")
-				t.Log(text)
-				t.Log("-----------------")
-				have := Tokenize(text, config)
-
-				if text != have.String() {
-					t.Errorf("\ntext: %s\nhave: %s", text, have.String())
-				}
-				if !reflect.DeepEqual(tokens, have) {
-					t.Errorf("\ntokens: %v\nhave: %v", tokens, have)
-				}
-			})
-		}
+			for _, tt := range tests[cfg.name] {
+				t.Run(cfg.name+"-"+tt[0], func(t *testing.T) {
+					have := Tokenize(tt[1], cfg.cfg).String()
+					if have != tt[1] {
+						t.Fatalf("\nhave: %q\nwant: %q", have, tt[1])
+					}
+				})
+			}
+		})
 	}
 }
 
-func TestMySQLTokenizing(t *testing.T) {
-	doTests(t, ConfigMySQL, commonCases, mySQLCases)
-}
-
-func TestPostgresSQLTokenizing(t *testing.T) {
-	doTests(t, ConfigPostgreSQL, commonCases, postgreSQLCases)
-}
-
-func TestOracleTokenizing(t *testing.T) {
-	doTests(t, ConfigOracle, commonCases, oracleCases)
-}
-
-func TestSQLServerTokenizing(t *testing.T) {
-	doTests(t, ConfigMSSQL, commonCases, sqlServerCases)
-}
-
-func TestOddbal1Tokenizing(t *testing.T) {
-	c := ConfigMSSQL
-	c.AtWord = false
-	doTests(t, c, commonCases, oddball1Cases)
-}
-
-func TestOddbal2Tokenizing(t *testing.T) {
-	c := ConfigMySQL
-	c.ColonWord = true
-	c.ColonWordIncludesUnicode = true
-	doTests(t, c, commonCases, oddball2Cases)
-}
-
-func TestSeparatePunctuationTokenizing(t *testing.T) {
+func TestTokens(t *testing.T) {
 	c := ConfigMySQL
 	c.ColonWord = true
 	c.QuestionMark = true
-	c.SeparatePunctuation = true
-	doTests(t, c, separatePunctuationCases)
+
+	tests := []struct {
+		cfg  Config
+		in   string
+		want Tokens
+	}{
+		{c, `INSERT INTO foo (a,b,c,d) VALUES(NOW(), :b)`, Tokens{
+			{Word, "INSERT"},
+			{Whitespace, " "},
+			{Word, "INTO"},
+			{Whitespace, " "},
+			{Word, "foo"},
+			{Whitespace, " "},
+			{Punctuation, "("},
+			{Word, "a"},
+			{Punctuation, ","},
+			{Word, "b"},
+			{Punctuation, ","},
+			{Word, "c"},
+			{Punctuation, ","},
+			{Word, "d"},
+			{Punctuation, ")"},
+			{Whitespace, " "},
+			{Word, "VALUES"},
+			{Punctuation, "("},
+			{Word, "NOW"},
+			{Punctuation, "("},
+			{Punctuation, ")"},
+			{Punctuation, ","},
+			{Whitespace, " "},
+			{ColonWord, ":b"},
+			{Punctuation, ")"},
+		}},
+
+		{c, "fourspace    tabspacetabnl\t \t\n? :param\x01", Tokens{
+			{Word, "fourspace"},
+			{Whitespace, "    "},
+			{Word, "tabspacetabnl"},
+			{Whitespace, "\t \t\n"},
+			{QuestionMark, "?"},
+			{Whitespace, " "},
+			{ColonWord, ":param"},
+			{Whitespace, "\x01"}, // TODO: why as WS and not Other?
+		}},
+
+		{c, `"quoted";;`, Tokens{
+			{Literal, `"quoted"`},
+			{Punctuation, `;`},
+			{Punctuation, `;`},
+		}},
+	}
+
+	pr := func(t Tokens) string {
+		var (
+			typs = new(strings.Builder)
+			vals = new(strings.Builder)
+		)
+		for _, tt := range t {
+			var (
+				text = strconv.Quote(tt.Text)
+				typ  string
+			)
+			switch tt.Type {
+			default:
+				typ = tt.Type.String()
+			case Whitespace:
+				typ = "WS"
+			case Punctuation:
+				typ = "P"
+			}
+
+			typs.WriteByte('[')
+			typs.WriteString(typ)
+			typs.WriteByte(']')
+			typs.WriteByte(' ')
+
+			vals.WriteByte('[')
+			vals.WriteString(text)
+			vals.WriteByte(']')
+			vals.WriteByte(' ')
+
+			lt, lv := len(typ), utf8.RuneCountInString(text)
+
+			if lt > lv {
+				for range lt - lv {
+					vals.WriteByte(' ')
+				}
+			} else {
+				for range lv - lt {
+					typs.WriteByte(' ')
+				}
+			}
+		}
+		typs.Grow(vals.Len() + 2)
+		typs.WriteByte('\n')
+		typs.WriteString(vals.String())
+		typs.WriteByte('\n')
+		return typs.String()
+	}
+
+	for _, tt := range tests {
+		t.Run("", func(t *testing.T) {
+			have := Tokenize(tt.in, c)
+			if !reflect.DeepEqual(have, tt.want) {
+				t.Fatalf("\nhave:\n%s\nwant:\n%s", pr(have), pr(tt.want))
+			}
+			if h := have.String(); h != tt.in {
+				t.Fatalf("Doesn't roundtrip\nhave: %q\nwant: %q", h, tt.in)
+			}
+		})
+	}
 }

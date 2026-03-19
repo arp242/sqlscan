@@ -22,14 +22,12 @@ func (s TokenType) String() string {
 		return "ColonWord"
 	case Literal:
 		return "Literal"
-	case Identifier:
-		return "Identifier"
+	case AtIdentifier:
+		return "AtIdentifier"
 	case AtWord:
 		return "AtWord"
 	case Number:
 		return "Number"
-	case Semicolon:
-		return "Semicolon"
 	case Punctuation:
 		return "Punctuation"
 	case Word:
@@ -42,20 +40,21 @@ func (s TokenType) String() string {
 }
 
 const (
-	Comment TokenType = iota
-	Whitespace
-	Literal // Strings
-	Number
-	Semicolon
-	Punctuation
-	Word
-	Other // control characters and other non-printables
+	Comment     TokenType = iota // Any comment, including comment markers.
+	Whitespace                   // Any sequence of consecutive whitespace.
+	Literal                      // Any string, including delimiters.
+	Number                       // Any numeric value (int, float, money).
+	Punctuation                  // Exactly one punctuation character.
+	Word                         // Any unquoted word.
 
-	QuestionMark // MySQL parameter
-	DollarNumber // PostgreSQL and SQLite parameter
-	ColonWord    // database/sql and sqlx named parameter
-	Identifier   // MS-SQL Server, used for many things
-	AtWord       // MS-SQL Server, subset of Identifier
+	// XXX: this is never used? Cc is Whitespace. No test case use it.
+	Other // Control characters and other non-printables
+
+	QuestionMark // ? MySQL placeholder.
+	DollarNumber // $1, $2, etc. PostgreSQL and SQLite placeholder.
+	ColonWord    // :param named parameter
+	AtIdentifier // MS-SQL Server, used for many things
+	AtWord       // MS-SQL Server, subset of AtIdentifier
 )
 
 type Token struct {
@@ -66,35 +65,24 @@ type Token struct {
 // Config specifies the behavior of Tokenize as relates to behavior
 // that differs between SQL implementations
 type Config struct {
-	QuestionMark             bool // Tokenize ? as type Question (used by MySQL)
-	DollarNumber             bool // Tokenize $7 as type DollarNumber (PostgreSQL)
-	ColonWord                bool // Tokenize :word as type ColonWord (sqlx, Oracle)
-	ColonWordIncludesUnicode bool // Tokenize :word with unicode as ColonWord (sqlx)
-	HashComment              bool // Tokenize # as type comment (MySQL)
+	QuestionMark             bool // ? as Question (MySQL)
+	DollarNumber             bool // $7 as DollarNumber (PostgreSQL)
+	ColonWord                bool // :word as ColonWord (sqlx, Oracle)
+	ColonWordIncludesUnicode bool // :word with unicode as ColonWord (sqlx)
+	HashComment              bool // # as Comment (MySQL)
 	DollarQuotes             bool // $q$ stuff $q$ and $$stuff$$ quoting (PostgreSQL)
-	HexNumbers               bool // HexValues 0xa0 x'af' X'AF' (MySQL)
-	LiteralBackslashEscape   bool // LiteralBackslashEscape 'escape \' quote' (MySQL by default, PostgreSQL optional).
-	BinaryNumbers            bool // BinaryValues 0x01 b'01' B'01' (MySQL)
-	UAmpPrefix               bool // UAmpPrefix U& utf prefix U&"\0441\043B\043E\043D" (PostgreSQL)
-	CharsetLiteral           bool // CharsetLiteral _latin1'string' n'string' (MySQL)
-	NotionalStrings          bool // NotionalStrings [nN]'...''...' (Oracle, SQL Server)
-	EscapedStrings           bool // EscapedStrings [eE]'...' (PostgreSQL)
-	DeliminatedStrings       bool // DelimitedStrings [nN]?[qQ]'DELIM .... DELIM' (Oracle)
-	TypedNumbers             bool // TypedNumbers nn.nnEnn[fFdD] (Oracle)
-	MoneyConstants           bool // MoneyConstants $10 $10.32 (SQL Server)
-	AtWord                   bool // AtWord @foo (SQL Server)
-	Identifiers              bool // AtIdentifiers _baz @fo$o @@b#ar #foo ##b@ar(SQL Server)
-	SeparatePunctuation      bool // SeparatePunctuation prevents merging successive punctuation into a single token
-}
-
-func (c Config) combineOkay(t TokenType) bool {
-	switch t {
-	case Number, QuestionMark, DollarNumber, ColonWord:
-		return false
-	case Punctuation:
-		return !c.SeparatePunctuation
-	}
-	return true
+	HexNumbers               bool // 0xa0 x'af' X'AF' (MySQL)
+	LiteralBackslashEscape   bool // 'escape \' quote' (MySQL by default, PostgreSQL optional).
+	BinaryNumbers            bool // 0x01 b'01' B'01' (MySQL)
+	UAmpPrefix               bool // U& utf prefix U&"\0441\043B\043E\043D" (PostgreSQL)
+	CharsetLiteral           bool // _latin1'string' n'string' (MySQL)
+	NotionalStrings          bool // [nN]'...''...' (Oracle, SQL Server)
+	EscapedStrings           bool // [eE]'...' (PostgreSQL)
+	DeliminatedStrings       bool // [nN]?[qQ]'DELIM .... DELIM' (Oracle)
+	TypedNumbers             bool // nn.nnEnn[fFdD] (Oracle)
+	MoneyConstants           bool // $10 $10.32 (SQL Server)
+	AtWord                   bool // @foo (SQL Server)
+	AtIdentifiers            bool // _baz @fo$o @@b#ar #foo ##b@ar(SQL Server)
 }
 
 // Pre-defined configurations for various SQL implementations.
@@ -110,7 +98,7 @@ var (
 		HexNumbers:      true,
 		MoneyConstants:  true,
 		AtWord:          true,
-		Identifiers:     true,
+		AtIdentifiers:   true,
 	}
 	ConfigMySQL = Config{
 		QuestionMark:           true,
@@ -150,12 +138,13 @@ func Tokenize(s string, config Config) Tokens {
 	if len(s) == 0 {
 		return []Token{}
 	}
-	tokens := make([]Token, 0, len(s)/5)
-	tokenStart := 0
-	var i int
-	var firstDollarEnd int
-	var runeDelim rune
-	var charDelim byte
+
+	var (
+		tokens                        = make([]Token, 0, len(s)/5)
+		tokenStart, firstDollarEnd, i int
+		runeDelim                     rune
+		charDelim                     byte
+	)
 
 	// Why is this written with Goto you might ask?  It's written with goto
 	// because RE2 can't handle complex regex and PCRE has external dependencies
@@ -168,14 +157,10 @@ func Tokenize(s string, config Config) Tokens {
 		if i-tokenStart == 0 {
 			return
 		}
-		if len(tokens) > 0 && tokens[len(tokens)-1].Type == t && config.combineOkay(t) {
-			tokens[len(tokens)-1].Text = s[tokenStart-len(tokens[len(tokens)-1].Text) : i]
-		} else {
-			tokens = append(tokens, Token{
-				Type: t,
-				Text: s[tokenStart:i],
-			})
-		}
+		tokens = append(tokens, Token{
+			Type: t,
+			Text: s[tokenStart:i],
+		})
 		tokenStart = i
 	}
 
@@ -205,20 +190,18 @@ BaseState:
 			if config.HashComment {
 				goto SkipToEOL
 			}
-			if config.Identifiers {
-				goto Identifier
+			if config.AtIdentifiers {
+				goto AtIdentifier
 			}
 			token(Punctuation)
 		case '@':
 			if config.AtWord {
 				goto AtWordStart
-			} else if config.Identifiers {
-				goto Identifier
+			} else if config.AtIdentifiers {
+				goto AtIdentifier
 			} else {
 				token(Punctuation)
 			}
-		case ';':
-			token(Semicolon)
 		case '?':
 			if config.QuestionMark {
 				token(QuestionMark)
@@ -235,7 +218,7 @@ BaseState:
 			}
 			token(Punctuation)
 		case '~', '`', '!', '%', '^', '&', '*', '(', ')', '+', '=', '{', '}', '[', ']',
-			'|', '\\', '<', '>', ',':
+			'|', '\\', '<', '>', ',', ';':
 			token(Punctuation)
 		case '$':
 			// $1
@@ -440,8 +423,8 @@ Word:
 			i++
 			continue
 		case '#', '@', '$':
-			if config.Identifiers {
-				goto Identifier
+			if config.AtIdentifiers {
+				goto AtIdentifier
 			}
 			token(Word)
 			goto BaseState
@@ -560,7 +543,7 @@ ColonWord:
 	token(ColonWord)
 	goto Done
 
-Identifier:
+AtIdentifier:
 	for i < len(s) {
 		c := s[i]
 		switch c {
@@ -577,7 +560,7 @@ Identifier:
 				// # @ $ or _
 				token(Punctuation)
 			} else {
-				token(Identifier)
+				token(AtIdentifier)
 			}
 			goto BaseState
 		}
@@ -586,7 +569,7 @@ Identifier:
 		// # @ $ or _
 		token(Punctuation)
 	} else {
-		token(Identifier)
+		token(AtIdentifier)
 	}
 	goto Done
 
@@ -601,8 +584,8 @@ AtWordStart:
 			i++
 			goto AtWord
 		default:
-			if config.Identifiers {
-				goto Identifier
+			if config.AtIdentifiers {
+				goto AtIdentifier
 			}
 			// @
 			token(Punctuation)
@@ -625,8 +608,8 @@ AtWord:
 			i++
 			continue
 		case '#', '@', '$', '_':
-			if config.Identifiers {
-				goto Identifier
+			if config.AtIdentifiers {
+				goto AtIdentifier
 			}
 			token(AtWord)
 			goto BaseState
