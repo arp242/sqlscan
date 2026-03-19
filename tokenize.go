@@ -16,8 +16,6 @@ func (s TokenType) String() string {
 		return "Whitespace"
 	case QuestionMark:
 		return "QuestionMark"
-	case AtSign:
-		return "AtSign"
 	case DollarNumber:
 		return "DollarNumber"
 	case ColonWord:
@@ -46,18 +44,18 @@ func (s TokenType) String() string {
 const (
 	Comment TokenType = iota
 	Whitespace
-	QuestionMark // MySQL parameter
-	AtSign       // MS-SQL parameter
-	DollarNumber // PostgreSQL and SQLite parameter
-	ColonWord    // database/sql and sqlx named parameter
-	Literal      // Strings
-	Identifier   // MS-SQL Server, used for many things
-	AtWord       // MS-SQL Server, subset of Identifier
+	Literal // Strings
 	Number
 	Semicolon
 	Punctuation
 	Word
 	Other // control characters and other non-printables
+
+	QuestionMark // MySQL parameter
+	DollarNumber // PostgreSQL and SQLite parameter
+	ColonWord    // database/sql and sqlx named parameter
+	Identifier   // MS-SQL Server, used for many things
+	AtWord       // MS-SQL Server, subset of Identifier
 )
 
 type Token struct {
