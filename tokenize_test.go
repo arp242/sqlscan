@@ -1257,36 +1257,36 @@ func doTests(t *testing.T, config Config, cases ...[]Tokens) {
 }
 
 func TestMySQLTokenizing(t *testing.T) {
-	doTests(t, ConfigMySQL(), commonCases, mySQLCases)
+	doTests(t, ConfigMySQL, commonCases, mySQLCases)
 }
 
 func TestPostgresSQLTokenizing(t *testing.T) {
-	doTests(t, ConfigPostgreSQL(), commonCases, postgreSQLCases)
+	doTests(t, ConfigPostgreSQL, commonCases, postgreSQLCases)
 }
 
 func TestOracleTokenizing(t *testing.T) {
-	doTests(t, ConfigOracle(), commonCases, oracleCases)
+	doTests(t, ConfigOracle, commonCases, oracleCases)
 }
 
 func TestSQLServerTokenizing(t *testing.T) {
-	doTests(t, ConfigMSSQL(), commonCases, sqlServerCases)
+	doTests(t, ConfigMSSQL, commonCases, sqlServerCases)
 }
 
 func TestOddbal1Tokenizing(t *testing.T) {
-	c := ConfigMSSQL()
+	c := ConfigMSSQL
 	c.AtWord = false
 	doTests(t, c, commonCases, oddball1Cases)
 }
 
 func TestOddbal2Tokenizing(t *testing.T) {
-	c := ConfigMySQL()
+	c := ConfigMySQL
 	c.ColonWord = true
 	c.ColonWordIncludesUnicode = true
 	doTests(t, c, commonCases, oddball2Cases)
 }
 
 func TestSeparatePunctuationTokenizing(t *testing.T) {
-	c := ConfigMySQL()
+	c := ConfigMySQL
 	c.ColonWord = true
 	c.QuestionMark = true
 	c.SeparatePunctuation = true

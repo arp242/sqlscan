@@ -97,36 +97,22 @@ func (c Config) combineOkay(t TokenType) bool {
 	return true
 }
 
-type Tokens []Token
-
-// ConfigOracle returns a parsing configuration that is appropriate
-// for parsing Oracle's SQL.
-func ConfigOracle() Config {
-	// https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/Literals.html
-	return Config{
+// Pre-defined configurations for various SQL implementations.
+var (
+	ConfigOracle = Config{
 		NotionalStrings:    true,
 		DeliminatedStrings: true,
 		TypedNumbers:       true,
 		ColonWord:          true,
 	}
-}
-
-// ConfigMSSQL returns a parsing configuration that is appropriate for parsing
-// MS-SQL's SQL.
-func ConfigMSSQL() Config {
-	return Config{
+	ConfigMSSQL = Config{
 		NotionalStrings: true,
 		HexNumbers:      true,
 		MoneyConstants:  true,
 		AtWord:          true,
 		Identifiers:     true,
 	}
-}
-
-// ConfigMySQL returns a parsing configuration that is appropriate for parsing
-// MySQL, MariaDB, and SingleStore SQL.
-func ConfigMySQL() Config {
-	return Config{
+	ConfigMySQL = Config{
 		QuestionMark:           true,
 		HashComment:            true,
 		HexNumbers:             true,
@@ -134,29 +120,32 @@ func ConfigMySQL() Config {
 		CharsetLiteral:         true,
 		LiteralBackslashEscape: true,
 	}
-}
-
-// ConfigPostgreSQL returns a parsing configuration that is appropriate for
-// parsing PostgreSQL and CockroachDB SQL.
-func ConfigPostgreSQL() Config {
-	return Config{
+	ConfigPostgreSQL = Config{
 		DollarNumber:   true,
 		DollarQuotes:   true,
 		UAmpPrefix:     true,
 		EscapedStrings: true,
 	}
-}
-
-// ConfigSQLite returns a parsing configuration that is appropriate for parsing
-// SQLite.
-func ConfigSQLite() Config {
-	return Config{
+	ConfigSQLite = Config{
 		DollarNumber: true,
 	}
+)
+
+type Tokens []Token
+
+func (ts Tokens) String() string {
+	if len(ts) == 0 {
+		return ""
+	}
+	strs := make([]string, len(ts))
+	for i, t := range ts {
+		strs[i] = t.Text
+	}
+	return strings.Join(strs, "")
 }
 
-// Tokenize breaks up SQL strings into Token objects.  No attempt is made
-// to break successive punctuation.
+// Tokenize breaks up SQL strings into Token objects. No attempt is made to
+// break successive punctuation.
 func Tokenize(s string, config Config) Tokens {
 	if len(s) == 0 {
 		return []Token{}
@@ -168,12 +157,11 @@ func Tokenize(s string, config Config) Tokens {
 	var runeDelim rune
 	var charDelim byte
 
-	// Why is this written with Goto you might ask?  It's written
-	// with goto because RE2 can't handle complex regex and PCRE
-	// has external dependencies and thus isn't friendly for libraries.
-	// So, it could have had a switch with a state variable, but that's
-	// just a way to do goto that's lower performance.  Might as
-	// well do goto the natural way.
+	// Why is this written with Goto you might ask?  It's written with goto
+	// because RE2 can't handle complex regex and PCRE has external dependencies
+	// and thus isn't friendly for libraries. So, it could have had a switch
+	// with a state variable, but that's just a way to do goto that's lower
+	// performance. Might as well do goto the natural way.
 
 	token := func(t TokenType) {
 		// fmt.Printf("> %s: {%s}\n", t, s[tokenStart:i])
@@ -311,9 +299,9 @@ BaseState:
 			/*N*/ 'O', 'P' /*Q*/, 'R', 'S', 'T' /*U*/, 'V', 'W' /*X*/, 'Y', 'Z',
 			'_':
 			// This covers the entire alphabet except specific letters that have
-			// been handled above.  This case is actually just a performance
-			// hack: if there were a letter missing it would be caught below
-			// by unicode.IsLetter()
+			// been handled above. This case is actually just a performance
+			// hack: if there were a letter missing it would be caught below by
+			// unicode.IsLetter()
 			goto Word
 		case '0':
 			if config.HexNumbers && i < len(s) && s[i] == 'x' {
@@ -1152,15 +1140,4 @@ Dollar:
 
 Done:
 	return tokens
-}
-
-func (ts Tokens) String() string {
-	if len(ts) == 0 {
-		return ""
-	}
-	strs := make([]string, len(ts))
-	for i, t := range ts {
-		strs[i] = t.Text
-	}
-	return strings.Join(strs, "")
 }
