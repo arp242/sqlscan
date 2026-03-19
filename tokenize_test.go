@@ -1,6 +1,7 @@
 package sqltoken
 
 import (
+	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
@@ -312,65 +313,59 @@ func TestTokens(t *testing.T) {
 		}},
 	}
 
-	pr := func(t Tokens) string {
-		var (
-			typs = new(strings.Builder)
-			vals = new(strings.Builder)
-		)
-		for _, tt := range t {
-			var (
-				text = strconv.Quote(tt.Text)
-				typ  string
-			)
-			switch tt.Type {
-			default:
-				typ = tt.Type.String()
-			case Whitespace:
-				typ = "WS"
-			case Punctuation:
-				typ = "P"
-			}
-
-			typs.WriteByte('[')
-			typs.WriteString(typ)
-			typs.WriteByte(']')
-			typs.WriteByte(' ')
-
-			vals.WriteByte('[')
-			vals.WriteString(text)
-			vals.WriteByte(']')
-			vals.WriteByte(' ')
-
-			lt, lv := len(typ), utf8.RuneCountInString(text)
-
-			if lt > lv {
-				for range lt - lv {
-					vals.WriteByte(' ')
-				}
-			} else {
-				for range lv - lt {
-					typs.WriteByte(' ')
-				}
-			}
-		}
-		typs.Grow(vals.Len() + 2)
-		typs.WriteByte('\n')
-		typs.WriteString(vals.String())
-		typs.WriteByte('\n')
-		return typs.String()
-	}
-
 	for _, tt := range tests {
 		t.Run("", func(t *testing.T) {
 			have := Collect(Tokenize(tt.in, c))
 			if !reflect.DeepEqual(have, tt.want) {
-				t.Fatalf("\nhave:\n%s\nwant:\n%s", pr(have), pr(tt.want))
+				t.Fatalf("\nhave:\n%s\nwant:\n%s", inspect(have), inspect(tt.want))
 			}
 			if h := have.String(); h != tt.in {
 				t.Fatalf("Doesn't roundtrip\nhave: %q\nwant: %q", h, tt.in)
 			}
 		})
 	}
+}
+
+// Return with token type and text as:
+//
+//	[Word]      [WS]   [Word]          [WS]      [QuestionMark] [WS] [ColonWord] [WS]
+//	"fourspace" "    " "tabspacetabnl" "\t \t\n" "?"            " "  ":param"    "\x01"
+func inspect(t Tokens) string {
+	var (
+		typs = new(strings.Builder)
+		vals = new(strings.Builder)
+	)
+	for _, tt := range t {
+		var (
+			text = strconv.Quote(tt.Text)
+			typ  = tt.Type.String()
+		)
+		switch tt.Type {
+		case Whitespace:
+			typ = "WS"
+		case Punctuation:
+			typ = "P"
+		}
+
+		fmt.Fprintf(typs, "[%s] ", typ)
+		fmt.Fprintf(vals, "%s ", text)
+
+		lt, lv := len(typ)+2, utf8.RuneCountInString(text)
+		if lt > lv {
+			for range lt - lv {
+				vals.WriteByte(' ')
+			}
+		} else {
+			for range lv - lt {
+				typs.WriteByte(' ')
+			}
+		}
+	}
+	typs.Grow(vals.Len() + 2)
+	typs.WriteByte('\n')
+	typs.WriteString(vals.String())
+	typs.WriteByte('\n')
+	return typs.String()
 }
 
 var bench = `
