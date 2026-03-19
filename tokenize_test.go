@@ -259,13 +259,16 @@ func TestTokenize(t *testing.T) {
 
 func TestTokens(t *testing.T) {
 	c := ConfigMySQL
-	c.ColonWord = true
-	c.QuestionMark = true
+	c.ColonWord, c.QuestionMark = true, true
+
+	nows := ConfigPostgreSQL
+	nows.Comments, nows.Whitespace = false, false
 
 	tests := []struct {
-		cfg  Config
-		in   string
-		want Tokens
+		cfg     Config
+		in      string
+		want    Tokens
+		wantstr string
 	}{
 		{c, `INSERT INTO foo (a,b,c,d) VALUES(NOW(), :b)`, Tokens{
 			{Word, "INSERT"},
@@ -293,7 +296,7 @@ func TestTokens(t *testing.T) {
 			{Whitespace, " "},
 			{ColonWord, ":b"},
 			{Punctuation, ")"},
-		}},
+		}, ``},
 
 		{c, "fourspace    tabspacetabnl\t \t\n? :param\x01", Tokens{
 			{Word, "fourspace"},
@@ -304,23 +307,31 @@ func TestTokens(t *testing.T) {
 			{Whitespace, " "},
 			{ColonWord, ":param"},
 			{Whitespace, "\x01"}, // TODO: why as WS and not Other?
-		}},
+		}, ``},
 
 		{c, `"quoted";;`, Tokens{
 			{Literal, `"quoted"`},
 			{Punctuation, `;`},
 			{Punctuation, `;`},
-		}},
+		}, ``},
+
+		{nows, "-- comment!\nhello /* */ world", Tokens{
+			{Word, `hello`},
+			{Word, `world`},
+		}, `helloworld`},
 	}
 
 	for _, tt := range tests {
 		t.Run("", func(t *testing.T) {
-			have := Collect(Tokenize(tt.in, c))
+			have := Collect(Tokenize(tt.in, tt.cfg))
 			if !reflect.DeepEqual(have, tt.want) {
 				t.Fatalf("\nhave:\n%s\nwant:\n%s", inspect(have), inspect(tt.want))
 			}
-			if h := have.String(); h != tt.in {
-				t.Fatalf("Doesn't roundtrip\nhave: %q\nwant: %q", h, tt.in)
+			if tt.wantstr == "" {
+				tt.wantstr = tt.in
+			}
+			if h := have.String(); h != tt.wantstr {
+				t.Fatalf("Doesn't roundtrip\nhave: %q\nwant: %q", h, tt.wantstr)
 			}
 		})
 	}
@@ -446,16 +457,18 @@ join pg_stat_all_tables using(relid)
 `
 
 func BenchmarkTokenize(b *testing.B) {
+	cfg := ConfigPostgreSQL
+	//cfg.Comments, cfg.Whitespace = false, false
 	b.Run("full", func(b *testing.B) {
 		for b.Loop() {
-			for t := range Tokenize(bench, ConfigPostgreSQL) {
+			for t := range Tokenize(bench, cfg) {
 				_ = t
 			}
 		}
 	})
 	b.Run("up to union", func(b *testing.B) {
 		for b.Loop() {
-			for t := range Tokenize(bench, ConfigPostgreSQL) {
+			for t := range Tokenize(bench, cfg) {
 				if t.Type == Word && t.Text == "union" {
 					break
 				}
@@ -464,7 +477,7 @@ func BenchmarkTokenize(b *testing.B) {
 	})
 	b.Run("tag", func(b *testing.B) {
 		for b.Loop() {
-			for t := range Tokenize(bench, ConfigPostgreSQL) {
+			for t := range Tokenize(bench, cfg) {
 				if t.Type == Word {
 					break
 				}
@@ -474,7 +487,9 @@ func BenchmarkTokenize(b *testing.B) {
 }
 
 func BenchmarkCollect(b *testing.B) {
+	cfg := ConfigPostgreSQL
+	//cfg.Comments, cfg.Whitespace = false, false
 	for b.Loop() {
-		_ = Collect(Tokenize(bench, ConfigPostgreSQL))
+		_ = Collect(Tokenize(bench, cfg))
 	}
 }

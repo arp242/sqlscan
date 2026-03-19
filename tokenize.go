@@ -63,9 +63,11 @@ type Token struct {
 	Text string
 }
 
-// Config specifies the behavior of Tokenize as relates to behavior
-// that differs between SQL implementations
+// Config specifies the behaviour of Tokenize as relates to behaviour that
+// differs between SQL implementations
 type Config struct {
+	Whitespace               bool // Comments (of any type).
+	Comments                 bool // Whitespace
 	QuestionMark             bool // ? as Question (MySQL)
 	DollarNumber             bool // $7 as DollarNumber (PostgreSQL)
 	ColonWord                bool // :word as ColonWord (sqlx, Oracle)
@@ -89,12 +91,16 @@ type Config struct {
 // Pre-defined configurations for various SQL implementations.
 var (
 	ConfigOracle = Config{
+		Comments:           true,
+		Whitespace:         true,
 		NotionalStrings:    true,
 		DeliminatedStrings: true,
 		TypedNumbers:       true,
 		ColonWord:          true,
 	}
 	ConfigMSSQL = Config{
+		Comments:        true,
+		Whitespace:      true,
 		NotionalStrings: true,
 		HexNumbers:      true,
 		MoneyConstants:  true,
@@ -102,6 +108,8 @@ var (
 		AtIdentifiers:   true,
 	}
 	ConfigMySQL = Config{
+		Comments:               true,
+		Whitespace:             true,
 		QuestionMark:           true,
 		HashComment:            true,
 		HexNumbers:             true,
@@ -110,12 +118,16 @@ var (
 		LiteralBackslashEscape: true,
 	}
 	ConfigPostgreSQL = Config{
+		Comments:       true,
+		Whitespace:     true,
 		DollarNumber:   true,
 		DollarQuotes:   true,
 		UAmpPrefix:     true,
 		EscapedStrings: true,
 	}
 	ConfigSQLite = Config{
+		Comments:     true,
+		Whitespace:   true,
 		DollarNumber: true,
 	}
 )
@@ -166,6 +178,10 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 			// fmt.Printf("> %s: {%s}\n", t, s[tokenStart:i])
 			if i-tokenStart == 0 {
 				return false // Should never be called.
+			}
+			if (!config.Comments && t == Comment) || (!config.Whitespace && t == Whitespace) {
+				tokenStart = i
+				return true
 			}
 			r := yield(Token{
 				Type: t,
