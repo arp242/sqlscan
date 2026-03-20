@@ -208,16 +208,10 @@ var tests = map[string][][]string{
 
 func TestTokenize(t *testing.T) {
 	var (
-		noAtWord      = ConfigMSSQL
-		mysqlNamed    = ConfigMySQL
-		postgresNamed = ConfigPostgreSQL
+		noAtWord      = ConfigMSSQL &^ WithAtWord
+		mysqlNamed    = ConfigMySQL | WithColonWord | WithColonWordUnicode
+		postgresNamed = ConfigPostgreSQL | WithColonWord | WithColonWordUnicode
 	)
-	noAtWord.AtWord = false
-	mysqlNamed.ColonWord = true
-	mysqlNamed.ColonWordIncludesUnicode = true
-	postgresNamed.ColonWord = true
-	postgresNamed.ColonWordIncludesUnicode = true
-
 	tests["postgres-named"] = tests["mysql-named"]
 
 	cfgs := []struct {
@@ -232,7 +226,7 @@ func TestTokenize(t *testing.T) {
 
 		{"mssql-no-atword", noAtWord},
 		{"mysql-named", mysqlNamed},
-		{"postgres-named", mysqlNamed},
+		{"postgres-named", postgresNamed},
 	}
 
 	for _, cfg := range cfgs {
@@ -258,11 +252,8 @@ func TestTokenize(t *testing.T) {
 }
 
 func TestTokens(t *testing.T) {
-	c := ConfigMySQL
-	c.ColonWord, c.QuestionMark = true, true
-
-	nows := ConfigPostgreSQL
-	nows.Comments, nows.Whitespace = false, false
+	c := ConfigMySQL | WithColonWord | WithQuestionMark
+	nows := ConfigPostgreSQL &^ (WithComment | WithWhitespace)
 
 	tests := []struct {
 		cfg     Config
@@ -457,8 +448,7 @@ join pg_stat_all_tables using(relid)
 `
 
 func BenchmarkTokenize(b *testing.B) {
-	cfg := ConfigPostgreSQL
-	//cfg.Comments, cfg.Whitespace = false, false
+	cfg := ConfigPostgreSQL //&^ (WithComment | WithWhitespace)
 	b.Run("full", func(b *testing.B) {
 		for b.Loop() {
 			for t := range Tokenize(bench, cfg) {
@@ -487,8 +477,7 @@ func BenchmarkTokenize(b *testing.B) {
 }
 
 func BenchmarkCollect(b *testing.B) {
-	cfg := ConfigPostgreSQL
-	//cfg.Comments, cfg.Whitespace = false, false
+	cfg := ConfigPostgreSQL //&^ (WithComment | WithWhitespace)
 	for b.Loop() {
 		_ = Collect(Tokenize(bench, cfg))
 	}

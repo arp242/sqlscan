@@ -63,73 +63,50 @@ type Token struct {
 	Text string
 }
 
+const (
+	WithWhitespace = Config(1 << iota) // Whitespace
+	WithComment                        // Comments (of any type)
+
+	WithDollarNumber  // $7 as DollarNumber (PostgreSQL)
+	WithDollarQuote   // $q$ stuff $q$ and $$stuff$$ quoting (PostgreSQL)
+	WithUAmpPrefix    // U&"\0441\043B\043E\043D" (PostgreSQL)
+	WithEscapedString // [eE]'...' (PostgreSQL)
+
+	WithQuestionMark           // ? as Question (MySQL)
+	WithHashComment            // # as Comment (MySQL)
+	WithHexNumber              // 0xa0, x'af', X'AF' (MySQL)
+	WithBinaryNumber           // 0b01, b'01', B'01' (MySQL)
+	WithCharsetLiteral         // _latin1'string', n'string' (MySQL)
+	WithLiteralBackslashEscape // 'escape \' quote' (MySQL by default, PostgreSQL optional)
+
+	WithMoneyConstant  // $10 $10.32 (MS-SQL)
+	WithAtWord         // @foo (MS-SQL)
+	WithAtIdentifier   // _baz @fo$o @@b#ar #foo ##b@ar(MS-SQL)
+	WithNotionalString // [nN]'...''...' (Oracle, MS-SQL)
+
+	WithDeliminatedString // [nN]?[qQ]'DELIM .... DELIM' (Oracle)
+	WithTypedNumber       // nn.nnEnn[fFdD] (Oracle)
+	WithColonWord         // :word as ColonWord (named parameters, Oracle)
+	WithColonWordUnicode  // :word with unicode as ColonWord (sqlx)
+)
+
 // Config specifies the behaviour of Tokenize as relates to behaviour that
-// differs between SQL implementations
-type Config struct {
-	Whitespace               bool // Comments (of any type).
-	Comments                 bool // Whitespace
-	QuestionMark             bool // ? as Question (MySQL)
-	DollarNumber             bool // $7 as DollarNumber (PostgreSQL)
-	ColonWord                bool // :word as ColonWord (sqlx, Oracle)
-	ColonWordIncludesUnicode bool // :word with unicode as ColonWord (sqlx)
-	HashComment              bool // # as Comment (MySQL)
-	DollarQuotes             bool // $q$ stuff $q$ and $$stuff$$ quoting (PostgreSQL)
-	HexNumbers               bool // 0xa0 x'af' X'AF' (MySQL)
-	LiteralBackslashEscape   bool // 'escape \' quote' (MySQL by default, PostgreSQL optional).
-	BinaryNumbers            bool // 0x01 b'01' B'01' (MySQL)
-	UAmpPrefix               bool // U& utf prefix U&"\0441\043B\043E\043D" (PostgreSQL)
-	CharsetLiteral           bool // _latin1'string' n'string' (MySQL)
-	NotionalStrings          bool // [nN]'...''...' (Oracle, SQL Server)
-	EscapedStrings           bool // [eE]'...' (PostgreSQL)
-	DeliminatedStrings       bool // [nN]?[qQ]'DELIM .... DELIM' (Oracle)
-	TypedNumbers             bool // nn.nnEnn[fFdD] (Oracle)
-	MoneyConstants           bool // $10 $10.32 (SQL Server)
-	AtWord                   bool // @foo (SQL Server)
-	AtIdentifiers            bool // _baz @fo$o @@b#ar #foo ##b@ar(SQL Server)
-}
+// differs between SQL implementations.
+type Config uint64
+
+func (c Config) Has(flag Config) bool { return c&flag != 0 }
 
 // Pre-defined configurations for various SQL implementations.
-var (
-	ConfigOracle = Config{
-		Comments:           true,
-		Whitespace:         true,
-		NotionalStrings:    true,
-		DeliminatedStrings: true,
-		TypedNumbers:       true,
-		ColonWord:          true,
-	}
-	ConfigMSSQL = Config{
-		Comments:        true,
-		Whitespace:      true,
-		NotionalStrings: true,
-		HexNumbers:      true,
-		MoneyConstants:  true,
-		AtWord:          true,
-		AtIdentifiers:   true,
-	}
-	ConfigMySQL = Config{
-		Comments:               true,
-		Whitespace:             true,
-		QuestionMark:           true,
-		HashComment:            true,
-		HexNumbers:             true,
-		BinaryNumbers:          true,
-		CharsetLiteral:         true,
-		LiteralBackslashEscape: true,
-	}
-	ConfigPostgreSQL = Config{
-		Comments:       true,
-		Whitespace:     true,
-		DollarNumber:   true,
-		DollarQuotes:   true,
-		UAmpPrefix:     true,
-		EscapedStrings: true,
-	}
-	ConfigSQLite = Config{
-		Comments:     true,
-		Whitespace:   true,
-		DollarNumber: true,
-	}
+const (
+	ConfigPostgreSQL = WithComment | WithWhitespace | WithDollarNumber | WithDollarQuote |
+		WithUAmpPrefix | WithEscapedString
+	ConfigSQLite = WithComment | WithWhitespace | WithDollarNumber
+	ConfigOracle = WithComment | WithWhitespace | WithNotionalString | WithDeliminatedString |
+		WithTypedNumber | WithColonWord
+	ConfigMySQL = WithComment | WithWhitespace | WithQuestionMark | WithHashComment | WithHexNumber |
+		WithBinaryNumber | WithCharsetLiteral | WithLiteralBackslashEscape
+	ConfigMSSQL = WithComment | WithWhitespace | WithNotionalString | WithHexNumber |
+		WithMoneyConstant | WithAtWord | WithAtIdentifier
 )
 
 type Tokens []Token
@@ -164,9 +141,9 @@ func Collect(seq iter.Seq[Token]) Tokens {
 
 // Tokenize an SQL string.
 func Tokenize(s string, config Config) iter.Seq[Token] {
-	if len(s) == 0 {
-		return func(yield func(Token) bool) {}
-	}
+	//if len(s) == 0 {
+	//	return func(yield func(Token) bool) {}
+	//}
 
 	var (
 		tokenStart, firstDollarEnd, i int
@@ -179,7 +156,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 			if i-tokenStart == 0 {
 				return false // Should never be called.
 			}
-			if (!config.Comments && t == Comment) || (!config.Whitespace && t == Whitespace) {
+			if (!config.Has(WithComment) && t == Comment) || (!config.Has(WithWhitespace) && t == Whitespace) {
 				tokenStart = i
 				return true
 			}
@@ -204,7 +181,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 					return
 				}
 			case '\'':
-				if config.LiteralBackslashEscape {
+				if config.Has(WithLiteralBackslashEscape) {
 					goto EscapedSingleQuoteString
 				}
 				goto SingleQuoteString
@@ -218,19 +195,19 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 					return
 				}
 			case '#':
-				if config.HashComment {
+				if config.Has(WithHashComment) {
 					goto SkipToEOL
 				}
-				if config.AtIdentifiers {
+				if config.Has(WithAtIdentifier) {
 					goto AtIdentifier
 				}
 				if !token(Punctuation) {
 					return
 				}
 			case '@':
-				if config.AtWord {
+				if config.Has(WithAtWord) {
 					goto AtWordStart
-				} else if config.AtIdentifiers {
+				} else if config.Has(WithAtIdentifier) {
 					goto AtIdentifier
 				} else {
 					if !token(Punctuation) {
@@ -238,7 +215,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 					}
 				}
 			case '?':
-				if config.QuestionMark {
+				if config.Has(WithQuestionMark) {
 					if !token(QuestionMark) {
 						return
 					}
@@ -252,7 +229,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 			case '.':
 				goto PossibleNumber
 			case ':':
-				if config.ColonWord {
+				if config.Has(WithColonWord) {
 					goto ColonWordStart
 				}
 				if !token(Punctuation) {
@@ -267,7 +244,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				// $1
 				// $seq$ stuff $seq$
 				// $$stuff$$
-				if config.DollarQuotes || config.DollarNumber {
+				if config.Has(WithDollarQuote) || config.Has(WithDollarNumber) {
 					goto Dollar
 				}
 				if !token(Punctuation) {
@@ -275,29 +252,29 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				}
 			case 'U':
 				// U&'d\0061t\+000061'
-				if config.UAmpPrefix && i+1 < len(s) && s[i] == '&' && s[i+1] == '\'' {
+				if config.Has(WithUAmpPrefix) && i+1 < len(s) && s[i] == '&' && s[i+1] == '\'' {
 					i += 2
 					goto SingleQuoteString
 				}
 				goto Word
 			case 'x', 'X':
 				// X'1f' x'1f'
-				if config.HexNumbers && i < len(s) && s[i] == '\'' {
+				if config.Has(WithHexNumber) && i < len(s) && s[i] == '\'' {
 					i++
 					goto QuotedHexNumber
 				}
 				goto Word
 			case 'b', 'B':
-				if config.BinaryNumbers && i < len(s) && s[i] == '\'' {
+				if config.Has(WithBinaryNumber) && i < len(s) && s[i] == '\'' {
 					i++
 					goto QuotedBinaryNumber
 				}
 				goto Word
 			case 'n', 'N':
-				if config.NotionalStrings && i < len(s)-1 {
+				if config.Has(WithNotionalString) && i < len(s)-1 {
 					switch s[i] {
 					case 'q', 'Q':
-						if config.DeliminatedStrings && i < len(s)-2 && s[i+1] == '\'' {
+						if config.Has(WithDeliminatedString) && i < len(s)-2 && s[i+1] == '\'' {
 							i += 2
 							goto DeliminatedString
 						}
@@ -308,7 +285,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				}
 				goto Word
 			case 'e', 'E':
-				if config.EscapedStrings && i < len(s)-1 {
+				if config.Has(WithEscapedString) && i < len(s)-1 {
 					if s[i] == '\'' {
 						i++
 						goto EscapedSingleQuoteString
@@ -316,7 +293,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				}
 				goto Word
 			case 'q', 'Q':
-				if config.DeliminatedStrings && i < len(s) && s[i] == '\'' {
+				if config.Has(WithDeliminatedString) && i < len(s) && s[i] == '\'' {
 					i++
 					goto DeliminatedString
 				}
@@ -332,11 +309,11 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				// unicode.IsLetter()
 				goto Word
 			case '0':
-				if config.HexNumbers && i < len(s) && s[i] == 'x' {
+				if config.Has(WithHexNumber) && i < len(s) && s[i] == 'x' {
 					i++
 					goto HexNumber
 				}
-				if config.BinaryNumbers && i < len(s) && s[i] == 'b' {
+				if config.Has(WithBinaryNumber) && i < len(s) && s[i] == 'b' {
 					i++
 					goto BinaryNumber
 				}
@@ -496,7 +473,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				i++
 				continue
 			case '#', '@', '$':
-				if config.AtIdentifiers {
+				if config.Has(WithAtIdentifier) {
 					goto AtIdentifier
 				}
 				if !token(Word) {
@@ -514,7 +491,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				}
 				goto BaseState
 			case '\'':
-				if config.CharsetLiteral {
+				if config.Has(WithCharsetLiteral) {
 					switch s[tokenStart] {
 					case 'n', 'N':
 						if i-tokenStart == 1 {
@@ -574,7 +551,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				}
 				goto BaseState
 			default:
-				if config.ColonWordIncludesUnicode {
+				if config.Has(WithColonWordUnicode) {
 					r, w := utf8.DecodeRuneInString(s[i:])
 					if unicode.IsLetter(r) {
 						i += w
@@ -605,7 +582,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				i++
 				continue
 			case '.':
-				if config.ColonWordIncludesUnicode {
+				if config.Has(WithColonWordUnicode) {
 					i++
 					continue
 				}
@@ -620,7 +597,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				}
 				goto BaseState
 			default:
-				if config.ColonWordIncludesUnicode {
+				if config.Has(WithColonWordUnicode) {
 					r, w := utf8.DecodeRuneInString(s[i:])
 					if unicode.IsLetter(r) || unicode.IsDigit(r) {
 						i += w
@@ -687,7 +664,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				i++
 				goto AtWord
 			default:
-				if config.AtIdentifiers {
+				if config.Has(WithAtIdentifier) {
 					goto AtIdentifier
 				}
 				// @
@@ -715,7 +692,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				i++
 				continue
 			case '#', '@', '$', '_':
-				if config.AtIdentifiers {
+				if config.Has(WithAtIdentifier) {
 					goto AtIdentifier
 				}
 				if !token(AtWord) {
@@ -813,7 +790,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				}
 				goto Word
 			case 'd', 'D', 'f', 'F':
-				if !config.TypedNumbers {
+				if !config.Has(WithTypedNumber) {
 					i--
 				}
 				if !token(Number) {
@@ -877,7 +854,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				}
 				goto Word
 			case 'd', 'D', 'f', 'F':
-				if !config.TypedNumbers {
+				if !config.Has(WithTypedNumber) {
 					i--
 				}
 				if !token(Number) {
@@ -924,7 +901,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 			case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
 				goto ExponentConfirmed
 			case 'd', 'D', 'f', 'F':
-				if !config.TypedNumbers {
+				if !config.Has(WithTypedNumber) {
 					i--
 				}
 				if !token(Number) {
@@ -972,7 +949,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 			case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
 				// okay
 			case 'd', 'D', 'f', 'F':
-				if !config.TypedNumbers {
+				if !config.Has(WithTypedNumber) {
 					i--
 				}
 				if !token(Number) {
@@ -1244,7 +1221,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 		firstDollarEnd = i
 		if i < len(s) {
 			c := s[i]
-			if config.DollarQuotes {
+			if config.Has(WithDollarQuote) {
 				if c == '$' {
 					e := strings.Index(s[i+1:], "$$")
 					if e == -1 {
@@ -1298,7 +1275,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 					}
 				}
 			}
-			if config.DollarNumber {
+			if config.Has(WithDollarNumber) {
 				switch c {
 				case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
 					i++
@@ -1328,6 +1305,5 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 		if !token(Punctuation) {
 			return
 		}
-		return
 	}
 }
