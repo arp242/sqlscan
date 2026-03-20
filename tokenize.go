@@ -51,11 +51,11 @@ const (
 	// XXX: this is never used? Cc is Whitespace. No test case use it.
 	Other // Control characters and other non-printables
 
-	QuestionMark // ? MySQL placeholder.
+	QuestionMark // ? MySQL and SQLite placeholder.
 	DollarNumber // $1, $2, etc. PostgreSQL and SQLite placeholder.
 	ColonWord    // :param named parameter
 	AtIdentifier // MS-SQL Server, used for many things
-	AtWord       // MS-SQL Server, subset of AtIdentifier
+	AtWord       // MS-SQL Server and SQLite, subset of AtIdentifier
 )
 
 type Token struct {
@@ -72,7 +72,8 @@ const (
 	WithUAmpPrefix    // U&"\0441\043B\043E\043D" (PostgreSQL)
 	WithEscapedString // [eE]'...' (PostgreSQL)
 
-	WithQuestionMark           // ? as Question (MySQL)
+	WithQuestionMark           // ? as Question (MySQL, SQLite)
+	WithQuestionNumber         // ?1 as Question (SQLite)
 	WithHashComment            // # as Comment (MySQL)
 	WithHexNumber              // 0xa0, x'af', X'AF' (MySQL)
 	WithBinaryNumber           // 0b01, b'01', B'01' (MySQL)
@@ -100,7 +101,8 @@ func (c Config) Has(flag Config) bool { return c&flag != 0 }
 const (
 	ConfigPostgreSQL = WithComment | WithWhitespace | WithDollarNumber | WithDollarQuote |
 		WithUAmpPrefix | WithEscapedString
-	ConfigSQLite = WithComment | WithWhitespace | WithDollarNumber
+	ConfigSQLite = WithComment | WithWhitespace | WithQuestionMark | WithQuestionNumber | WithDollarNumber |
+		WithAtWord | WithColonWord | WithColonWordUnicode
 	ConfigOracle = WithComment | WithWhitespace | WithNotionalString | WithDeliminatedString |
 		WithTypedNumber | WithColonWord
 	ConfigMySQL = WithComment | WithWhitespace | WithQuestionMark | WithHashComment | WithHexNumber |
@@ -215,6 +217,9 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 					}
 				}
 			case '?':
+				if config.Has(WithQuestionNumber) {
+					goto QuestionMark
+				}
 				if config.Has(WithQuestionMark) {
 					if !token(QuestionMark) {
 						return
@@ -1212,6 +1217,33 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 		if !token(Literal) {
 			return
 		}
+		return
+
+	QuestionMark:
+		if i < len(s) {
+			c := s[i]
+			switch c {
+			case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+				i++
+				for i < len(s) {
+					c := s[i]
+					i++
+					switch c {
+					case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+						continue
+					}
+					i--
+					break
+				}
+				token(QuestionMark)
+				goto BaseState
+			}
+			// ?
+			token(QuestionMark)
+			goto BaseState
+		}
+		// ?
+		token(QuestionMark)
 		return
 
 	Dollar:

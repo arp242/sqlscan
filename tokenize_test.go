@@ -109,6 +109,10 @@ var tests = map[string][][]string{
 		{"", "p34 E'back \\ slash' "},
 	},
 
+	"sqlite": [][]string{
+		{"", "select ?, ?123, :one, @two, $456"},
+	},
+
 	"mysql": [][]string{
 		{"", "m01 -# /# #;\n\tfoo"},
 		{"", "m02 '#;', \"#;\", -# /# #;\n\tfoo"},
@@ -310,6 +314,25 @@ func TestTokens(t *testing.T) {
 			{Word, `hello`},
 			{Word, `world`},
 		}, `helloworld`},
+
+		{ConfigSQLite, "select ?, ?123, :one, @two, $456 ", Tokens{
+			{Type: Word, Text: "select"},
+			{Type: Whitespace, Text: " "},
+			{Type: QuestionMark, Text: "?"},
+			{Type: Punctuation, Text: ","},
+			{Type: Whitespace, Text: " "},
+			{Type: QuestionMark, Text: "?123"},
+			{Type: Punctuation, Text: ","},
+			{Type: Whitespace, Text: " "},
+			{Type: ColonWord, Text: ":one"},
+			{Type: Punctuation, Text: ","},
+			{Type: Whitespace, Text: " "},
+			{Type: AtWord, Text: "@two"},
+			{Type: Punctuation, Text: ","},
+			{Type: Whitespace, Text: " "},
+			{Type: DollarNumber, Text: "$456"},
+			{Type: Whitespace, Text: " "},
+		}, ``},
 	}
 
 	for _, tt := range tests {
