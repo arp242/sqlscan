@@ -289,7 +289,7 @@ func TestTokens(t *testing.T) {
 			{Punctuation, ")"},
 			{Punctuation, ","},
 			{Whitespace, " "},
-			{ColonWord, ":b"},
+			{Parameter, ":b"},
 			{Punctuation, ")"},
 		}, ``},
 
@@ -298,9 +298,9 @@ func TestTokens(t *testing.T) {
 			{Whitespace, "    "},
 			{Word, "tabspacetabnl"},
 			{Whitespace, "\t \t\n"},
-			{QuestionMark, "?"},
+			{Parameter, "?"},
 			{Whitespace, " "},
-			{ColonWord, ":param"},
+			{Parameter, ":param"},
 			{Whitespace, "\x01"}, // TODO: why as WS and not Other?
 		}, ``},
 
@@ -318,19 +318,19 @@ func TestTokens(t *testing.T) {
 		{ConfigSQLite, "select ?, ?123, :one, @two, $456 ", Tokens{
 			{Type: Word, Text: "select"},
 			{Type: Whitespace, Text: " "},
-			{Type: QuestionMark, Text: "?"},
+			{Type: Parameter, Text: "?"},
 			{Type: Punctuation, Text: ","},
 			{Type: Whitespace, Text: " "},
-			{Type: QuestionMark, Text: "?123"},
+			{Type: Parameter, Text: "?123"},
 			{Type: Punctuation, Text: ","},
 			{Type: Whitespace, Text: " "},
-			{Type: ColonWord, Text: ":one"},
+			{Type: Parameter, Text: ":one"},
 			{Type: Punctuation, Text: ","},
 			{Type: Whitespace, Text: " "},
-			{Type: AtWord, Text: "@two"},
+			{Type: Parameter, Text: "@two"},
 			{Type: Punctuation, Text: ","},
 			{Type: Whitespace, Text: " "},
-			{Type: DollarNumber, Text: "$456"},
+			{Type: Parameter, Text: "$456"},
 			{Type: Whitespace, Text: " "},
 		}, ``},
 	}
@@ -353,8 +353,8 @@ func TestTokens(t *testing.T) {
 
 // Return with token type and text as:
 //
-//	[Word]      [WS]   [Word]          [WS]      [QuestionMark] [WS] [ColonWord] [WS]
-//	"fourspace" "    " "tabspacetabnl" "\t \t\n" "?"            " "  ":param"    "\x01"
+//	[Word]      [WS]   [Word]          [WS]      [Param] [WS] [Param]  [WS]
+//	"fourspace" "    " "tabspacetabnl" "\t \t\n" "?"     " "  ":param" "\x01"
 func inspect(t Tokens) string {
 	var (
 		typs = new(strings.Builder)
@@ -370,6 +370,8 @@ func inspect(t Tokens) string {
 			typ = "WS"
 		case Punctuation:
 			typ = "P"
+		case Parameter:
+			typ = "Param"
 		}
 
 		fmt.Fprintf(typs, "[%s] ", typ)

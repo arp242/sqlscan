@@ -15,24 +15,18 @@ func (s TokenType) String() string {
 		return "Comment"
 	case Whitespace:
 		return "Whitespace"
-	case QuestionMark:
-		return "QuestionMark"
-	case DollarNumber:
-		return "DollarNumber"
-	case ColonWord:
-		return "ColonWord"
 	case Literal:
 		return "Literal"
-	case AtIdentifier:
-		return "AtIdentifier"
-	case AtWord:
-		return "AtWord"
 	case Number:
 		return "Number"
 	case Punctuation:
 		return "Punctuation"
 	case Word:
 		return "Word"
+	case Parameter:
+		return "Parameter"
+	case AtIdentifier:
+		return "AtIdentifier"
 	case Other:
 		return "Other"
 	default:
@@ -41,21 +35,17 @@ func (s TokenType) String() string {
 }
 
 const (
-	Comment     TokenType = iota // Any comment, including comment markers.
-	Whitespace                   // Any sequence of consecutive whitespace.
-	Literal                      // Any string, including delimiters.
-	Number                       // Any numeric value (int, float, money).
-	Punctuation                  // Exactly one punctuation character.
-	Word                         // Any unquoted word.
+	Comment      TokenType = iota // Any comment, including comment markers.
+	Whitespace                    // Any sequence of consecutive whitespace.
+	Literal                       // Any string, including delimiters.
+	Number                        // Any numeric value (int, float, money).
+	Punctuation                   // Exactly one punctuation character.
+	Word                          // Any unquoted word.
+	Parameter                     // Any prepared query parameter: ?, ?1, $1, @name, :name
+	AtIdentifier                  // _baz @fo$o @@b#ar #foo ##b@ar in MS-SQL Server, used for many things
 
 	// XXX: this is never used? Cc is Whitespace. No test case use it.
 	Other // Control characters and other non-printables
-
-	QuestionMark // ? MySQL and SQLite placeholder.
-	DollarNumber // $1, $2, etc. PostgreSQL and SQLite placeholder.
-	ColonWord    // :param named parameter
-	AtIdentifier // MS-SQL Server, used for many things
-	AtWord       // MS-SQL Server and SQLite, subset of AtIdentifier
 )
 
 type Token struct {
@@ -67,13 +57,13 @@ const (
 	WithWhitespace = Config(1 << iota) // Whitespace
 	WithComment                        // Comments (of any type)
 
-	WithDollarNumber  // $7 as DollarNumber (PostgreSQL)
+	WithDollarNumber  // $7 as Parameter (PostgreSQL)
 	WithDollarQuote   // $q$ stuff $q$ and $$stuff$$ quoting (PostgreSQL)
 	WithUAmpPrefix    // U&"\0441\043B\043E\043D" (PostgreSQL)
 	WithEscapedString // [eE]'...' (PostgreSQL)
 
-	WithQuestionMark           // ? as Question (MySQL, SQLite)
-	WithQuestionNumber         // ?1 as Question (SQLite)
+	WithQuestionMark           // ? as Parameter (MySQL, SQLite)
+	WithQuestionNumber         // ?1 as Parameter (SQLite)
 	WithHashComment            // # as Comment (MySQL)
 	WithHexNumber              // 0xa0, x'af', X'AF' (MySQL)
 	WithBinaryNumber           // 0b01, b'01', B'01' (MySQL)
@@ -87,8 +77,8 @@ const (
 
 	WithDeliminatedString // [nN]?[qQ]'DELIM .... DELIM' (Oracle)
 	WithTypedNumber       // nn.nnEnn[fFdD] (Oracle)
-	WithColonWord         // :word as ColonWord (named parameters, Oracle)
-	WithColonWordUnicode  // :word with unicode as ColonWord (sqlx)
+	WithColonWord         // :word as Parameter (named parameters, Oracle)
+	WithColonWordUnicode  // :word with unicode as Parameter (sqlx)
 )
 
 // Config specifies the behaviour of Tokenize as relates to behaviour that
@@ -221,7 +211,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 					goto QuestionMark
 				}
 				if config.Has(WithQuestionMark) {
-					if !token(QuestionMark) {
+					if !token(Parameter) {
 						return
 					}
 				} else {
@@ -597,7 +587,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				'[', '\\', ']', '^' /*_*/, '`',
 				'{', '|', '}', '~':
 				// minor optimization to avoid DecodeRuneInString
-				if !token(ColonWord) {
+				if !token(Parameter) {
 					return
 				}
 				goto BaseState
@@ -609,13 +599,13 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 						continue
 					}
 				}
-				if !token(ColonWord) {
+				if !token(Parameter) {
 					return
 				}
 				goto BaseState
 			}
 		}
-		if !token(ColonWord) {
+		if !token(Parameter) {
 			return
 		}
 		return
@@ -700,18 +690,18 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				if config.Has(WithAtIdentifier) {
 					goto AtIdentifier
 				}
-				if !token(AtWord) {
+				if !token(Parameter) {
 					return
 				}
 				goto BaseState
 			default:
-				if !token(AtWord) {
+				if !token(Parameter) {
 					return
 				}
 				goto BaseState
 			}
 		}
-		if !token(AtWord) {
+		if !token(Parameter) {
 			return
 		}
 		return
@@ -1235,15 +1225,15 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 					i--
 					break
 				}
-				token(QuestionMark)
+				token(Parameter)
 				goto BaseState
 			}
 			// ?
-			token(QuestionMark)
+			token(Parameter)
 			goto BaseState
 		}
 		// ?
-		token(QuestionMark)
+		token(Parameter)
 		return
 
 	Dollar:
@@ -1321,7 +1311,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 						i--
 						break
 					}
-					if !token(DollarNumber) {
+					if !token(Parameter) {
 						return
 					}
 					goto BaseState
