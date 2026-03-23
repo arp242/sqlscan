@@ -54,31 +54,27 @@ type Token struct {
 }
 
 const (
-	WithWhitespace = Config(1 << iota) // Whitespace
-	WithComment                        // Comments (of any type)
-
-	WithDollarNumber  // $7 as Parameter (PostgreSQL)
-	WithDollarQuote   // $q$ stuff $q$ and $$stuff$$ quoting (PostgreSQL)
-	WithUAmpPrefix    // U&"\0441\043B\043E\043D" (PostgreSQL)
-	WithEscapedString // [eE]'...' (PostgreSQL)
-
-	WithQuestionMark           // ? as Parameter (MySQL, SQLite)
-	WithQuestionNumber         // ?1 as Parameter (SQLite)
-	WithHashComment            // # as Comment (MySQL)
-	WithHexNumber              // 0xa0, x'af', X'AF' (MySQL)
-	WithBinaryNumber           // 0b01, b'01', B'01' (MySQL)
-	WithCharsetLiteral         // _latin1'string', n'string' (MySQL)
-	WithLiteralBackslashEscape // 'escape \' quote' (MySQL by default, PostgreSQL optional)
-
-	WithMoneyConstant  // $10 $10.32 (MS-SQL)
-	WithAtWord         // @foo (MS-SQL)
-	WithAtIdentifier   // _baz @fo$o @@b#ar #foo ##b@ar(MS-SQL)
-	WithNotionalString // [nN]'...''...' (Oracle, MS-SQL)
-
-	WithDeliminatedString // [nN]?[qQ]'DELIM .... DELIM' (Oracle)
-	WithTypedNumber       // nn.nnEnn[fFdD] (Oracle)
-	WithColonWord         // :word as Parameter (named parameters, Oracle)
-	WithColonWordUnicode  // :word with unicode as Parameter (sqlx)
+	WithWhitespace             = Config(1 << iota) // Whitespace
+	WithComment                                    // Comments (of any type)
+	WithDollarNumber                               // $7 as Parameter (PostgreSQL)
+	WithDollarQuote                                // $q$ stuff $q$ and $$stuff$$ quoting (PostgreSQL)
+	WithUAmpPrefix                                 // U&"\0441\043B\043E\043D" (PostgreSQL)
+	WithEscapedString                              // [eE]'...' (PostgreSQL)
+	WithQuestionMark                               // ? as Parameter (MySQL, SQLite)
+	WithQuestionNumber                             // ?1 as Parameter (SQLite)
+	WithHashComment                                // # as Comment (MySQL)
+	WithHexNumber                                  // 0xa0, x'af', X'AF' (MySQL)
+	WithBinaryNumber                               // 0b01, b'01', B'01' (MySQL)
+	WithCharsetLiteral                             // _latin1'string', n'string' (MySQL)
+	WithLiteralBackslashEscape                     // 'escape \' quote' (MySQL by default, PostgreSQL optional)
+	WithMoneyConstant                              // $10 $10.32 (MS-SQL)
+	WithAtWord                                     // @foo (MS-SQL)
+	WithAtIdentifier                               // _baz @fo$o @@b#ar #foo ##b@ar(MS-SQL)
+	WithNotionalString                             // [nN]'...''...' (Oracle, MS-SQL)
+	WithDeliminatedString                          // [nN]?[qQ]'DELIM .... DELIM' (Oracle)
+	WithTypedNumber                                // nn.nnEnn[fFdD] (Oracle)
+	WithColonWord                                  // :word as Parameter (named parameters, Oracle)
+	WithColonWordUnicode                           // :word with unicode as Parameter (sqlx)
 )
 
 // Config specifies the behaviour of Tokenize as relates to behaviour that
@@ -133,10 +129,6 @@ func Collect(seq iter.Seq[Token]) Tokens {
 
 // Tokenize an SQL string.
 func Tokenize(s string, config Config) iter.Seq[Token] {
-	//if len(s) == 0 {
-	//	return func(yield func(Token) bool) {}
-	//}
-
 	var (
 		tokenStart, firstDollarEnd, i int
 		runeDelim                     rune
@@ -318,19 +310,15 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 			default:
 				r, w := utf8.DecodeRuneInString(s[i-1:])
 				switch {
-				case r == '⎖':
-					// "⎖" is the unicode decimal separator – an alternative to "."
-					i += w - 1
-					goto NumberNoDot
-				case unicode.IsDigit(r):
+				case isdigit(r):
 					i += w - 1
 					goto Number
-				case unicode.IsPunct(r) || unicode.IsSymbol(r) || unicode.IsMark(r):
+				case unicode.IsPunct(r) || unicode.IsMark(r):
 					i += w - 1
 					if !token(Punctuation) {
 						return
 					}
-				case unicode.IsLetter(r):
+				case unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsSymbol(r):
 					i += w - 1
 					goto Word
 				case unicode.IsControl(r) || unicode.IsSpace(r):
@@ -455,16 +443,14 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 		for i < len(s) {
 			c := s[i]
 			switch c {
+			// Covers the entire alphabet and numbers; performance hack to avoid
+			// unicode.Is* below.
 			case 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm',
 				'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
 				'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
 				'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
 				'_',
 				'0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
-				// This covers the entire alphabet and numbers.
-				// This case is actually just a performance
-				// hack: if there were a letter missing it would be caught below
-				// by unicode.IsLetter()
 				i++
 				continue
 			case '#', '@', '$':
@@ -480,7 +466,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				':', ';', '<', '=', '>', '?', /*@*/
 				'[', '\\', ']', '^' /*_*/, '`',
 				'{', '|', '}', '~':
-				// minor optimization to avoid DecodeRuneInString
+				// Minor optimization to avoid DecodeRuneInString
 				if !token(Word) {
 					return
 				}
@@ -500,7 +486,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				}
 			}
 			r, w := utf8.DecodeRuneInString(s[i:])
-			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsSymbol(r) {
 				i += w
 				continue
 			}
@@ -729,12 +715,11 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				goto BaseState
 			default:
 				r, w := utf8.DecodeRuneInString(s[i:])
-				i += w
-				if unicode.IsDigit(r) {
+				if isdigit(r) {
+					i += w
 					goto NumberNoDot
 				}
-				// .
-				if !token(Punctuation) {
+				if !token(Punctuation) { // .
 					return
 				}
 				goto BaseState
@@ -773,7 +758,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 						// minor optimization to avoid DecodeRuneInString
 					default:
 						r, w := utf8.DecodeRuneInString(s[i:])
-						if unicode.IsDigit(r) {
+						if isdigit(r) {
 							i += w
 							goto Exponent
 						}
@@ -809,11 +794,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				goto BaseState
 			default:
 				r, w := utf8.DecodeRuneInString(s[i-1:])
-				if r == '⎖' {
-					i += w - 1
-					goto NumberNoDot
-				}
-				if !unicode.IsDigit(r) {
+				if !isdigit(r) {
 					i--
 					if !token(Number) {
 						return
@@ -873,7 +854,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				goto BaseState
 			default:
 				r, w := utf8.DecodeRuneInString(s[i-1:])
-				if !unicode.IsDigit(r) {
+				if !isdigit(r) {
 					i--
 					if !token(Number) {
 						return
@@ -920,7 +901,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				goto BaseState
 			default:
 				r, w := utf8.DecodeRuneInString(s[i-1:])
-				if !unicode.IsDigit(r) {
+				if !isdigit(r) {
 					i--
 					if !token(Number) {
 						return
@@ -968,7 +949,7 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				goto BaseState
 			default:
 				r, w := utf8.DecodeRuneInString(s[i-1:])
-				if !unicode.IsDigit(r) {
+				if !isdigit(r) {
 					i--
 					if !token(Number) {
 						return
@@ -1212,23 +1193,18 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 	QuestionMark:
 		if i < len(s) {
 			c := s[i]
-			switch c {
-			case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+			if isdigit(rune(c)) {
 				i++
 				for i < len(s) {
 					c := s[i]
 					i++
-					switch c {
-					case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+					if isdigit(rune(c)) {
 						continue
 					}
 					i--
 					break
 				}
-				token(Parameter)
-				goto BaseState
 			}
-			// ?
 			token(Parameter)
 			goto BaseState
 		}
@@ -1297,25 +1273,21 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 					}
 				}
 			}
-			if config.Has(WithDollarNumber) {
-				switch c {
-				case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+			if config.Has(WithDollarNumber) && isdigit(rune(c)) {
+				i++
+				for i < len(s) {
+					c := s[i]
 					i++
-					for i < len(s) {
-						c := s[i]
-						i++
-						switch c {
-						case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
-							continue
-						}
-						i--
-						break
+					if isdigit(rune(c)) {
+						continue
 					}
-					if !token(Parameter) {
-						return
-					}
-					goto BaseState
+					i--
+					break
 				}
+				if !token(Parameter) {
+					return
+				}
+				goto BaseState
 			}
 			// $
 			if !token(Punctuation) {
@@ -1328,4 +1300,12 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 			return
 		}
 	}
+}
+
+func isdigit(r rune) bool {
+	switch r {
+	case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+		return true
+	}
+	return false
 }

@@ -9,343 +9,291 @@ import (
 	"unicode/utf8"
 )
 
-var tests = map[string][][]string{
-	// These should work with any configuration.
-	"common": [][]string{
-		{"", ""},
-		{"", "c01"},
-		{"", "c02;morestuff"},
-		{"", "c03--cmt;\nstuff2"},
-		{"", "c04-an-dom"},
-		{"", "c05_singles '' \t'a''b'; ';\\''"},
-		{"", "c06_doubles \"\" \t\"\\\"\"; \";\\\"\""},
-		{"", "c07_singles -'' \t-'a''b'; -';\\''"},
-		{"", "c08_doubles -\"\" \t-\"\\\"\"; -\";\\\"\""},
-		{"", `c09 r-an-dom ";;";';'-";" -';'-`},
-		{"", "c10-//"},
-		{"", "c11-//-/- "},
-		{"", "c12/\";\"\r\n\";\" -/\";\" "},
-		{"", "c13/';' ';' /*;*/-/';' "},
-		{"", "c14-/*;*/ -//*\n\t;*/ "},
-		{"", "c15 .5 "},
-		{"", "c16 .5 0.5 30.5 40 40.13 40.15e8 40e8 .4e8 .4e20 "},
-		{"", "c17 /* foo \n */"},
-		{"", "c18 'unterminated "},
-		{"", `c19 "unterminated `},
-		{"", `c20 'unterminated \`},
-		{"", `c21 "unterminated \"`},
-		{"", "c22 .@"},
-		{"", "c23 .@ "},
-		{"", "c24 7ee"},
-		{"", "c25 7eg"},
-		{"", "c26 7ee "},
-		{"", "c27 7eg "},
-		{"", "c28 /* foo "},
-		{"", "c29 7e8 "},
-		{"", "c30 7e8"},
-		{"", "c31 7.0e"},
-		{"", "c32 7.0e "},
-		{"", "c33 eèҾ ҾeèҾ"},
-		{"", "c34 ⁖ +⁖ +⁖*"},
-		{"", "c35 ๒"},
-		{"", "c36 ๒ "},
-		{"", "c37 ๒⎖๒ "},
-		{"", "c38 ⎖๒ "},
-		{"", "c39 -- comment w/o end"},
-		{"", "c40 .๒ "},
-		{"", "c40 abnormal\u2008space"},
-		{"", "c41 abnormal \u2008space"},
-		{"", "c42 abnormal\u2008 space"},
-		{"", "c43 ."},
-		{"", "c44 ๒๒ "},
-		{"", "c45 3e๒๒๒ "},
-		{"", "c46 3.7"},
-		{"", "c47 3.7e19"},
-		{"", "c48 3.7e2"},
-		{"", "c49 😀"},
-		{"", "c50 \x00"},
-		{"", "c51 x\x00"},
-		{"", "-- c52\n"},
-		{"", "c53 z'not a prefixed literal'"},
-		{"", "c54 z"},
-	},
-
-	"postgresql": [][]string{
-		{"", "p01 #foo\n"},
-		{"", "p02 ?\n"},
-		{"", "p03 $17$8"},
-		{"", "p04 U&'d\\0061t\\+000061' "},
-		{"", "p05 0x1f x'1f' X'1f'"},
-		{"", "p06 0b01 b'010' B'110'"},
-		{"", "p07 $$footext$$ "},
-		{"", "p08 $$foo!text$$"},
-		{"", "p09 $q$foo$$text$q$ "},
-		{"", "p10 $q$foo$$text$q$ "},
-		{"", "p11 $$ "},
-		{"", "p12 $$"},
-		{"", "p13 $q$ "},
-		{"", "p14 $ҾeèҾ$ $ DLa 32498 $ҾeèҾ$$"},
-		{"", "p15 $ҾeèҾ$ $ DLa 32498 $ҾeèҾ$"},
-		{"", "p16 $foo-$bar$foo-$ "},
-		{"", "p16 n'mysql only'"},
-		{"", "p16 _utf8'mysql only'"},
-		{"", "p17 =@:?"},
-		{"", "p18 n'martha''s family' "},
-		{"", "p19 q'!martha''s family!' "},
-		{"", "p20 nq'!martha''s family!' "},
-		{"", "p21 3.7E9f "},
-		{"", "p22 3.7D "},
-		{"", "p23 3d "},
-		{"", "p24 3.7E11F "},
-		{"", "p25 @foo$ "},
-		{"", "p26 f#o@o$ "},
-		{"", "p27 #foo "},
-		{"", "p28 foo$ "},
-		{"", "p29 foo@ "},
-		{"", "p30 foo# "},
-		{"", "p31 _foo "},
-		{"", "p32 E'martha''s family' "},
-		{"", "p33 E'martha\\'s family' "},
-		{"", "p34 E'back \\ slash' "},
-	},
-
-	"sqlite": [][]string{
-		{"", "select ?, ?123, :one, @two, $456"},
-	},
-
-	"mysql": [][]string{
-		{"", "m01 -# /# #;\n\tfoo"},
-		{"", "m02 '#;', \"#;\", -# /# #;\n\tfoo"},
-		{"", "m03 ??"},
-		{"", "m04 $5"},
-		{"", "m05 U&'d\\0061t\\+000061' "},
-		{"", "m06 0x1f x'1f' X'1f'"},
-		{"", "m07 0b01 b'010' B'110'"},
-		{"", "m08 0b01"},
-		{"", "m09 0x01"},
-		{"", "m10 x'1f&"},
-		{"", "m10 b'17"},
-		{"", "m11 $$footext$$ "},
-		{"", "m12 b'10"},
-		{"", "m13 x'1f"},
-		{"", "m14 n'national charset'"},
-		{"", "m14 _utf8'redundent'"},
-		{"", "m15 =@:$"},
-		{"", "m16 n'martha''s family' "},
-		{"", "m17 q'!martha''s family!' "},
-		{"", "m18 nq'!martha''s family!' "},
-		{"", "m19 @foo$ "},
-		{"", "m20 f#o@o$ "},
-		{"", "m21 #foo "},
-		{"", "m22 foo$ "},
-		{"", "m23 foo@ "},
-		{"", "m24 foo# "},
-		{"", "m25 _foo "},
-		{"", "m26 :名前)"},
-		{"", "m27 '' \t'\\''; ';\\''"},
-		{"", "m28 -'' \t-'\\''; -';\\''"},
-	},
-
-	"mssql": [][]string{
-		{"", "s01 @foo$ "},
-		{"", "s02 f#o@o$ "},
-		{"", "s03 #foo "},
-		{"", "s04 foo$ "},
-		{"", "s05 foo@ "},
-		{"", "s06 foo# "},
-		{"", "s07 _foo "},
-		{"", "s08 'martha''s family' "},
-		{"", "s09 n'martha''s family' "},
-		{"", "s10 N'martha''s family' "},
-		{"", "s11 @foo "},
-		{"", "s12 @ "},
-		{"", "s13 @8 "},
-		{"", "s14 @88 "},
-		{"", "s15 @foo$b "},
-		{"", "s16 @foo$b"},
-		{"", "s17 @88"},
-		{"", "s18 @8"},
-		{"", "s19 @"},
-	},
-
-	"oracle": [][]string{
-		{"", "o1 'martha''s family' "},
-		{"", "o2 n'martha''s family' "},
-		{"", "o3 N'martha''s family' "},
-		{"", "o4 q'!martha's family!' "},
-		{"", "o5 q'<martha's >< family>' "},
-		{"", "o6 Nq'(martha's )( family)' "},
-		{"", "o7 Q'{martha's  family}' "},
-		{"", "o8 nq'[martha's  family]' "},
-		{"", "o9 nq' martha''s  family ' "},
-		{"", "o10 Q' martha''s  family ' "},
-		{"", "o11 3.7E9f "},
-		{"", "o12 3.7D "},
-		{"", "o13 3d "},
-		{"", "o14 3.7E11F "},
-		{"", "o15 :foo "},
-		{"", "o16 : "},
-		{"", "o17 :3 "},
-		{"", "o17 @foo "},
-		{"", "o16 :f "},
-		{"", "o17 :f"},
-		{"", "o18 ::foo "},
-		{"", "o19 :::foo "},
-		{"", "o20 ::::foo "},
-	},
-
-	"mssql-no-atword": [][]string{
-		{"", "od1 @foo$ "},
-		{"", "od2 @foo "},
-		{"", "od3 @ "},
-		{"", "od4 @8 "},
-		{"", "od5 @88 "},
-		{"", "od6 @88"},
-		{"", "od7 @8"},
-		{"", "od8 @"},
-	},
-
-	"mysql-named": [][]string{
-		{"", "sqlx1 INSERT INTO foo (a,b,c,d) VALUES (:あ, :b, :キコ, :名前)"},
-	},
-}
-
 func TestTokenize(t *testing.T) {
 	var (
-		noAtWord      = ConfigMSSQL &^ WithAtWord
-		mysqlNamed    = ConfigMySQL | WithColonWord | WithColonWordUnicode
-		postgresNamed = ConfigPostgreSQL | WithColonWord | WithColonWordUnicode
+		c  = func(t string) Token { return Token{Comment, t} }
+		s  = func(t string) Token { return Token{Whitespace, t} }
+		l  = func(t string) Token { return Token{Literal, t} }
+		n  = func(t string) Token { return Token{Number, t} }
+		p  = func(t string) Token { return Token{Punctuation, t} }
+		pa = func(t string) Token { return Token{Parameter, t} }
+		w  = func(t string) Token { return Token{Word, t} }
+		at = func(t string) Token { return Token{AtIdentifier, t} }
 	)
-	tests["postgres-named"] = tests["mysql-named"]
+
+	type test struct {
+		in   string
+		want Tokens
+	}
+
+	tests := map[string][]test{
+		"common": {
+			// These should work with any configuration.
+			{``, Tokens{}},
+			{`one`, Tokens{w("one")}},
+			{`one;two`, Tokens{w("one"), p(";"), w("two")}},
+			{"word--cmt;\ntwo", Tokens{w("word"), c("--cmt;\n"), w("two")}},
+			{"with-dash", Tokens{w("with"), p("-"), w("dash")}},
+			{"with_us", Tokens{w("with_us")}},
+			{`'a' '''\;' 'a''b'`, Tokens{l("'a'"), s(" "), l("''"), l(`'\;'`), s(" "),
+				// XXX: 'a''b' is wrong and gets seen as two literals?
+				l(`'a'`), l(`'b'`),
+			}},
+			// {"-'' \t-'a''b'; -';\\''", Tokens{p("-"), l("''"), s(" \t"), p("-"), l("'a'"), l("'b'"), p(";"), s(" "), p("-"),
+			// 	l("';\\'"), l("'")}},
+			{`select 'one''two'`, Tokens{w("select"), s(" "), l("'one'"), l("'two'")}}, // XXX: Wrong
+			{"\"\" \t\"\\\"\"; \";\\\"\"", Tokens{l("\"\""), s(" \t"),
+				l("\"\\\"\""), p(";"), s(" "), l("\";\\\"\"")}},
+			{"-\"\" \t-\"\\\"\"; -\";\\\"\"", Tokens{p("-"), l("\"\""), s(" \t"), p("-"), l("\"\\\"\""), p(";"), s(" "), p("-"), l("\";\\\"\"")}},
+			{`r-an-dom ";;";';'-";" -';'-`, Tokens{w("r"), p("-"), w("an"), p("-"), w("dom"), s(" "), l("\";;\""), p(";"), l("';'"), p("-"), l("\";\""), s(" "), p("-"), l("';'"), p("-")}},
+			{"//", Tokens{p("/"), p("/")}},
+			{"//-/-", Tokens{p("/"), p("/"), p("-"), p("/"), p("-")}},
+			{"\";\"\r\n\";\" -/\";\" ", Tokens{l("\";\""), s("\r\n"), l("\";\""), s(" "), p("-"), p("/"), l("\";\""), s(" ")}},
+			{"';' ';' /*;*/-/';' ", Tokens{l("';'"), s(" "), l("';'"), s(" "), c("/*;*/"), p("-"), p("/"), l("';'"), s(" ")}},
+			{"/*;*/ -//*\n\t;*/ ", Tokens{c("/*;*/"), s(" "), p("-"), p("/"), c("/*\n\t;*/"), s(" ")}},
+			{".5", Tokens{n(".5")}},
+			{".5 0.5 30.5 40 40.13 40.15e8 40e8 .4e8 .4e20", Tokens{n(".5"), s(" "), n("0.5"), s(" "),
+				n("30.5"), s(" "), n("40"), s(" "), n("40.13"), s(" "), n("40.15e8"), s(" "), n("40e8"), s(" "),
+				n(".4e8"), s(" "), n(".4e20")}},
+			{"/* foo \n */", Tokens{c("/* foo \n */")}},
+			{"'unterminated ", Tokens{l(`'unterminated `)}},
+			{`"unterminated `, Tokens{l(`"unterminated `)}},
+			{`'unterminated \`, Tokens{l(`'unterminated \`)}},
+			{`"unterminated \"`, Tokens{l(`"unterminated \"`)}},
+			{".@", Tokens{p("."), p("@")}},
+			{".@ ", Tokens{p("."), p("@"), s(" ")}},
+			{"7ee", Tokens{n("7"), w("ee")}},
+			{"7ee ", Tokens{n("7"), w("ee"), s(" ")}},
+			{"7eg", Tokens{n("7"), w("eg")}},
+			{"7eg ", Tokens{n("7"), w("eg"), s(" ")}},
+			{"/* foo ", Tokens{c("/* foo ")}},
+			{"7e8 ", Tokens{n("7e8"), s(" ")}},
+			{"7e8", Tokens{n("7e8")}},
+			{"7.0e", Tokens{n("7.0"), w("e")}},
+			{"7.0e ", Tokens{n("7.0"), w("e"), s(" ")}},
+			{"eèҾ ҾeèҾ", Tokens{w("eèҾ"), s(" "), w("ҾeèҾ")}},
+			{"⁖ +⁖ +⁖*", Tokens{p("⁖"), s(" "), p("+"), p("⁖"), s(" "), p("+"), p("⁖"), p("*")}},
+			{"๒", Tokens{w("๒")}},
+			{"๒ ", Tokens{w("๒"), s(" ")}},
+			{"๒⎖๒ ", Tokens{w("๒⎖๒"), s(" ")}},
+			{"⎖๒ ", Tokens{w("⎖๒"), s(" ")}},
+			{".a", Tokens{p("."), w("a")}},
+			{".@", Tokens{p("."), p("@")}},
+			{".๒", Tokens{p("."), w("๒")}},
+			{"-- comment w/o end", Tokens{c("-- comment w/o end")}},
+			{"a\u2008b", Tokens{w("a"), s("\u2008"), w("b")}},
+			{"a \u2008b", Tokens{w("a"), s(" \u2008"), w("b")}},
+			{"a\u2008 b", Tokens{w("a"), s("\u2008 "), w("b")}},
+			{".", Tokens{p(".")}},
+			{"๒๒", Tokens{w("๒๒")}},
+			{"3e๒๒๒", Tokens{n("3"), w("e๒๒๒")}},
+			{"3.7", Tokens{n("3.7")}},
+			{"3.7e19", Tokens{n("3.7e19")}},
+			{"3.7e2", Tokens{n("3.7e2")}},
+			{"😀", Tokens{w("😀")}},
+			{"\x00", Tokens{s("\x00")}}, // XXX: Whitespace really correct?
+			{"a\x00b", Tokens{w("a"), s("\x00"), w("b")}},
+			{"-- c52\n", Tokens{c("-- c52\n")}},
+			{"z'no prefix'", Tokens{w("z"), l("'no prefix'")}},
+			{"a z", Tokens{w("a"), s(" "), w("z")}},
+		},
+
+		"postgresql": {
+			{"#foo\n", Tokens{p("#"), w("foo"), s("\n")}},
+			{"?\n", Tokens{p("?"), s("\n")}},
+			{"$17$8", Tokens{pa("$17"), pa("$8")}},
+			{"U&'d\\0061t\\+000061' ", Tokens{l("U&'d\\0061t\\+000061'"), s(" ")}},
+			{"0x1f x'1f' X'1f'", Tokens{n("0"), w("x1f"), s(" "), w("x"), l("'1f'"), s(" "), w("X"), l("'1f'")}},
+			{"0b01 b'010' B'110'", Tokens{n("0"), w("b01"), s(" "), w("b"), l("'010'"), s(" "), w("B"), l("'110'")}},
+			{"$$footext$$ ", Tokens{l("$$footext$$"), s(" ")}},
+			{"$$foo!text$$", Tokens{l("$$foo!text$$")}},
+			{"$q$foo$$text$q$ ", Tokens{l("$q$foo$$text$q$"), s(" ")}},
+			{"$q$foo$$text$q$ ", Tokens{l("$q$foo$$text$q$"), s(" ")}},
+			{"$$", Tokens{p("$"), p("$")}},
+			{"$$ ", Tokens{p("$"), p("$"), s(" ")}},
+			{"$q$ ", Tokens{p("$"), w("q"), p("$"), s(" ")}},
+			{"$ҾeèҾ$ $ DLa 32498 $ҾeèҾ$$", Tokens{l("$ҾeèҾ$ $ DLa 32498 $ҾeèҾ$"), p("$")}},
+			{"$ҾeèҾ$ $ DLa 32498 $ҾeèҾ$", Tokens{l("$ҾeèҾ$ $ DLa 32498 $ҾeèҾ$")}},
+			{"$foo-$bar$foo-$ ", Tokens{p("$"), w("foo"), p("-"), p("$"), w("bar"), p("$"), w("foo"), p("-"), p("$"), s(" ")}},
+			{"n'mysql only'", Tokens{w("n"), l("'mysql only'")}},
+			{"_utf8'mysql only'", Tokens{w("_utf8"), l("'mysql only'")}},
+			{"=@:?", Tokens{p("="), p("@"), p(":"), p("?")}},
+			{"n'martha''s family' ", Tokens{w("n"), l("'martha'"), l("'s family'"), s(" ")}},
+			{"q'!martha''s family!' ", Tokens{w("q"), l("'!martha'"), l("'s family!'"), s(" ")}},
+			{"nq'!martha''s family!' ", Tokens{w("nq"), l("'!martha'"), l("'s family!'"), s(" ")}},
+			{"3.7E9f ", Tokens{n("3.7E9"), w("f"), s(" ")}},
+			{"3.7D ", Tokens{n("3.7"), w("D"), s(" ")}},
+			{"3d ", Tokens{n("3"), w("d"), s(" ")}},
+			{"3.7E11F ", Tokens{n("3.7E11"), w("F"), s(" ")}},
+			{"@foo$ ", Tokens{p("@"), w("foo"), p("$"), s(" ")}},
+			{"f#o@o$ ", Tokens{w("f"), p("#"), w("o"), p("@"), w("o"), p("$"), s(" ")}},
+			{"#foo ", Tokens{p("#"), w("foo"), s(" ")}},
+			{"foo$ ", Tokens{w("foo"), p("$"), s(" ")}},
+			{"foo@ ", Tokens{w("foo"), p("@"), s(" ")}},
+			{"foo# ", Tokens{w("foo"), p("#"), s(" ")}},
+			{"_foo ", Tokens{w("_foo"), s(" ")}},
+			{"E'martha''s family' ", Tokens{l("E'martha'"), l("'s family'"), s(" ")}},
+			{"E'martha\\'s family' ", Tokens{l("E'martha\\'s family'"), s(" ")}},
+			{"E'back \\ slash' ", Tokens{l("E'back \\ slash'"), s(" ")}},
+		},
+
+		"sqlite": {
+			{"select ?,?123,:one,@two,$456", Tokens{
+				w("select"), s(" "), pa("?"), p(","), pa("?123"), p(","), pa(":one"), p(","), pa("@two"), p(","), pa("$456"),
+			}},
+		},
+
+		"mysql": {
+			{"-# /# #;\n\tfoo", Tokens{p("-"), c("# /# #;\n"), s("\t"), w("foo")}},
+			{"'#;', \"#;\", -# /# #;\n\tfoo", Tokens{l("'#;'"), p(","), s(" "), l("\"#;\""), p(","), s(" "), p("-"), c("# /# #;\n"), s("\t"), w("foo")}},
+			{"??", Tokens{pa("?"), pa("?")}},
+			{"$5", Tokens{p("$"), n("5")}},
+			{"U&'d\\0061t\\+000061' ", Tokens{w("U"), p("&"), l("'d\\0061t\\+000061'"), s(" ")}},
+			{"0x1f x'1f' X'1f'", Tokens{n("0x1f"), s(" "), n("x'1f'"), s(" "), n("X'1f'")}},
+			{"0b01 b'010' B'110'", Tokens{n("0b01"), s(" "), n("b'010'"), s(" "), n("B'110'")}},
+			{"0b01", Tokens{n("0b01")}},
+			{"0x01", Tokens{n("0x01")}},
+			{"x'1f&", Tokens{n("x'1f"), p("&")}},
+			{"b'17", Tokens{n("b'1"), n("7")}},
+			{"$$footext$$ ", Tokens{p("$"), p("$"), w("footext"), p("$"), p("$"), s(" ")}},
+			{"b'10", Tokens{n("b'10")}},
+			{"x'1f", Tokens{n("x'1f")}},
+			{"n'national charset'", Tokens{l("n'national charset'")}},
+			{"_utf8'redundent'", Tokens{l("_utf8'redundent'")}},
+			{"=@:$", Tokens{p("="), p("@"), p(":"), p("$")}},
+			{"n'martha''s family' ", Tokens{l("n'martha'"), l("'s family'"), s(" ")}},
+			{"q'!martha''s family!' ", Tokens{w("q"), l("'!martha'"), l("'s family!'"), s(" ")}},
+			{"nq'!martha''s family!' ", Tokens{w("nq"), l("'!martha'"), l("'s family!'"), s(" ")}},
+			{"@foo$ ", Tokens{p("@"), w("foo"), p("$"), s(" ")}},
+			{"f#o@o$ ", Tokens{w("f"), c("#o@o$ ")}},
+			{"#foo ", Tokens{c("#foo ")}},
+			{"foo$ ", Tokens{w("foo"), p("$"), s(" ")}},
+			{"foo@ ", Tokens{w("foo"), p("@"), s(" ")}},
+			{"foo# ", Tokens{w("foo"), c("# ")}},
+			{"_foo ", Tokens{w("_foo"), s(" ")}},
+			{":名前)", Tokens{p(":"), w("名前"), p(")")}},
+			{"'' \t'\\''; ';\\''", Tokens{l("''"), s(" \t"), l("'\\''"), p(";"), s(" "), l("';\\''")}},
+			{"-'' \t-'\\''; -';\\''", Tokens{p("-"), l("''"), s(" \t"), p("-"), l("'\\''"), p(";"), s(" "), p("-"), l("';\\''")}},
+		},
+
+		"mssql": {
+			{"@foo$ ", Tokens{at("@foo$"), s(" ")}},
+			{"f#o@o$ ", Tokens{at("f#o@o$"), s(" ")}},
+			{"#foo ", Tokens{at("#foo"), s(" ")}},
+			{"foo$ ", Tokens{at("foo$"), s(" ")}},
+			{"foo@ ", Tokens{at("foo@"), s(" ")}},
+			{"foo# ", Tokens{at("foo#"), s(" ")}},
+			{"_foo ", Tokens{w("_foo"), s(" ")}},
+			{"'martha''s family' ", Tokens{l("'martha'"), l("'s family'"), s(" ")}},
+			{"n'martha''s family' ", Tokens{l("n'martha'"), l("'s family'"), s(" ")}},
+			{"N'martha''s family' ", Tokens{l("N'martha'"), l("'s family'"), s(" ")}},
+			{"@foo ", Tokens{pa("@foo"), s(" ")}},
+			{"@", Tokens{p("@")}},
+			{"@ ", Tokens{p("@"), s(" ")}},
+			{"@8", Tokens{at("@8")}},
+			{"@8 ", Tokens{at("@8"), s(" ")}},
+			{"@88", Tokens{at("@88")}},
+			{"@88 ", Tokens{at("@88"), s(" ")}},
+			{"@foo$b", Tokens{at("@foo$b")}},
+			{"@foo$b ", Tokens{at("@foo$b"), s(" ")}},
+		},
+
+		"oracle": {
+			{"'martha''s family' ", Tokens{l("'martha'"), l("'s family'"), s(" ")}},
+			{"n'martha''s family' ", Tokens{l("n'martha'"), l("'s family'"), s(" ")}},
+			{"N'martha''s family' ", Tokens{l("N'martha'"), l("'s family'"), s(" ")}},
+			{"q'!martha's family!' ", Tokens{l("q'!martha's family!'"), s(" ")}},
+			{"q'<martha's >< family>' ", Tokens{l("q'<martha's >< family>'"), s(" ")}},
+			{"Nq'(martha's )( family)' ", Tokens{l("Nq'(martha's )( family)'"), s(" ")}},
+			{"Q'{martha's  family}' ", Tokens{l("Q'{martha's  family}'"), s(" ")}},
+			{"nq'[martha's  family]' ", Tokens{l("nq'[martha's  family]'"), s(" ")}},
+			{"nq' martha''s  family ' ", Tokens{w("nq"), l("' martha'"), l("'s  family '"), s(" ")}},
+			{"Q' martha''s  family ' ", Tokens{w("Q"), l("' martha'"), l("'s  family '"), s(" ")}},
+			{"3.7E9f ", Tokens{n("3.7E9f"), s(" ")}},
+			{"3.7D ", Tokens{n("3.7D"), s(" ")}},
+			{"3d ", Tokens{n("3d"), s(" ")}},
+			{"3.7E11F ", Tokens{n("3.7E11F"), s(" ")}},
+			{":foo ", Tokens{pa(":foo"), s(" ")}},
+			{": ", Tokens{p(":"), s(" ")}},
+			{":3 ", Tokens{p(":"), n("3"), s(" ")}},
+			{"@foo ", Tokens{p("@"), w("foo"), s(" ")}},
+			{":f ", Tokens{pa(":f"), s(" ")}},
+			{":f", Tokens{pa(":f")}},
+			{"::foo ", Tokens{p("::"), w("foo"), s(" ")}},
+			{":::foo ", Tokens{p(":::"), w("foo"), s(" ")}},
+			{"::::foo ", Tokens{p("::::"), w("foo"), s(" ")}},
+		},
+
+		"mssql-no-atword": {
+			{"@foo$ ", Tokens{at("@foo$"), s(" ")}},
+			{"@foo ", Tokens{at("@foo"), s(" ")}},
+			{"@ ", Tokens{p("@"), s(" ")}},
+			{"@8", Tokens{at("@8")}},
+			{"@8 ", Tokens{at("@8"), s(" ")}},
+			{"@88", Tokens{at("@88")}},
+			{"@88 ", Tokens{at("@88"), s(" ")}},
+			{"@", Tokens{p("@")}},
+		},
+
+		"no-comments-and-ws": {
+			{``, Tokens{}},
+			{` `, Tokens{}},
+			{"-- comment!\nhello /* */ world", Tokens{w("hello"), w("world")}},
+		},
+
+		"named": {
+			{"values (:あ, :b,:キコ,:名前)", Tokens{w("values"), s(" "), p("("),
+				pa(":あ"), p(","), s(" "), pa(":b"), p(","), pa(":キコ"), p(","), pa(":名前"), p(")"),
+			}},
+		},
+	}
 
 	cfgs := []struct {
 		name string
 		cfg  Config
 	}{
+		{"basic", WithComment | WithWhitespace},
 		{"postgresql", ConfigPostgreSQL},
 		{"sqlite", ConfigSQLite},
 		{"mysql", ConfigMySQL},
 		{"mssql", ConfigMSSQL},
 		{"oracle", ConfigOracle},
 
-		{"mssql-no-atword", noAtWord},
-		{"mysql-named", mysqlNamed},
-		{"postgres-named", postgresNamed},
+		{"named", WithComment | WithWhitespace | WithColonWord | WithColonWordUnicode},
+		{"mysql-named", ConfigMySQL | WithColonWord | WithColonWordUnicode},
+		{"postgres-named", ConfigPostgreSQL | WithColonWord | WithColonWordUnicode},
+		{"mssql-no-atword", ConfigMSSQL &^ WithAtWord},
+		{"no-comments-and-ws", 0},
 	}
 
 	for _, cfg := range cfgs {
 		t.Run(cfg.name, func(t *testing.T) {
-			for _, tt := range tests["common"] {
-				t.Run("common-"+tt[0], func(t *testing.T) {
-					have := Collect(Tokenize(tt[1], cfg.cfg)).String()
-					if have != tt[1] {
-						t.Fatalf("\nhave: %q\nwant: %q", have, tt[1])
-					}
-				})
+			if cfg.name != "no-comments-and-ws" {
+				for _, tt := range tests["common"] {
+					t.Run("common-"+tt.in, func(t *testing.T) {
+						have := Collect(Tokenize(tt.in, cfg.cfg))
+						if !reflect.DeepEqual(have, tt.want) {
+							t.Fatalf("\nhave:\n%s\nwant:\n%s", inspect(have), inspect(tt.want))
+						}
+						if have.String() != tt.in {
+							t.Fatalf("Tokens.String() doesn't match input\nhave: %q\nwant: %q", have.String(), tt.in)
+						}
+					})
+				}
 			}
+
 			for _, tt := range tests[cfg.name] {
-				t.Run(cfg.name+"-"+tt[0], func(t *testing.T) {
-					have := Collect(Tokenize(tt[1], cfg.cfg)).String()
-					if have != tt[1] {
-						t.Fatalf("\nhave: %q\nwant: %q", have, tt[1])
+				t.Run(cfg.name+"-"+tt.in, func(t *testing.T) {
+					have := Collect(Tokenize(tt.in, cfg.cfg))
+					if !reflect.DeepEqual(have, tt.want) {
+						t.Fatalf("\nhave:\n%s\nwant:\n%s", inspect(have), inspect(tt.want))
+					}
+					if cfg.name != "no-comments-and-ws" {
+						if have.String() != tt.in {
+							t.Fatalf("Tokens.String() doesn't match input\nhave: %q\nwant: %q", have.String(), tt.in)
+						}
 					}
 				})
-			}
-		})
-	}
-}
-
-func TestTokens(t *testing.T) {
-	c := ConfigMySQL | WithColonWord | WithQuestionMark
-	nows := ConfigPostgreSQL &^ (WithComment | WithWhitespace)
-
-	tests := []struct {
-		cfg     Config
-		in      string
-		want    Tokens
-		wantstr string
-	}{
-		{c, `INSERT INTO foo (a,b,c,d) VALUES(NOW(), :b)`, Tokens{
-			{Word, "INSERT"},
-			{Whitespace, " "},
-			{Word, "INTO"},
-			{Whitespace, " "},
-			{Word, "foo"},
-			{Whitespace, " "},
-			{Punctuation, "("},
-			{Word, "a"},
-			{Punctuation, ","},
-			{Word, "b"},
-			{Punctuation, ","},
-			{Word, "c"},
-			{Punctuation, ","},
-			{Word, "d"},
-			{Punctuation, ")"},
-			{Whitespace, " "},
-			{Word, "VALUES"},
-			{Punctuation, "("},
-			{Word, "NOW"},
-			{Punctuation, "("},
-			{Punctuation, ")"},
-			{Punctuation, ","},
-			{Whitespace, " "},
-			{Parameter, ":b"},
-			{Punctuation, ")"},
-		}, ``},
-
-		{c, "fourspace    tabspacetabnl\t \t\n? :param\x01", Tokens{
-			{Word, "fourspace"},
-			{Whitespace, "    "},
-			{Word, "tabspacetabnl"},
-			{Whitespace, "\t \t\n"},
-			{Parameter, "?"},
-			{Whitespace, " "},
-			{Parameter, ":param"},
-			{Whitespace, "\x01"}, // TODO: why as WS and not Other?
-		}, ``},
-
-		{c, `"quoted";;`, Tokens{
-			{Literal, `"quoted"`},
-			{Punctuation, `;`},
-			{Punctuation, `;`},
-		}, ``},
-
-		{nows, "-- comment!\nhello /* */ world", Tokens{
-			{Word, `hello`},
-			{Word, `world`},
-		}, `helloworld`},
-
-		{ConfigSQLite, "select ?, ?123, :one, @two, $456 ", Tokens{
-			{Type: Word, Text: "select"},
-			{Type: Whitespace, Text: " "},
-			{Type: Parameter, Text: "?"},
-			{Type: Punctuation, Text: ","},
-			{Type: Whitespace, Text: " "},
-			{Type: Parameter, Text: "?123"},
-			{Type: Punctuation, Text: ","},
-			{Type: Whitespace, Text: " "},
-			{Type: Parameter, Text: ":one"},
-			{Type: Punctuation, Text: ","},
-			{Type: Whitespace, Text: " "},
-			{Type: Parameter, Text: "@two"},
-			{Type: Punctuation, Text: ","},
-			{Type: Whitespace, Text: " "},
-			{Type: Parameter, Text: "$456"},
-			{Type: Whitespace, Text: " "},
-		}, ``},
-	}
-
-	for _, tt := range tests {
-		t.Run("", func(t *testing.T) {
-			have := Collect(Tokenize(tt.in, tt.cfg))
-			if !reflect.DeepEqual(have, tt.want) {
-				t.Fatalf("\nhave:\n%s\nwant:\n%s", inspect(have), inspect(tt.want))
-			}
-			if tt.wantstr == "" {
-				tt.wantstr = tt.in
-			}
-			if h := have.String(); h != tt.wantstr {
-				t.Fatalf("Doesn't roundtrip\nhave: %q\nwant: %q", h, tt.wantstr)
 			}
 		})
 	}
