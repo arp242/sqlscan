@@ -357,6 +357,10 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 			c := s[i]
 			i++
 			if c == '\'' {
+				if i < len(s) && s[i] == '\'' { // ''
+					i++
+					continue
+				}
 				if !token(Literal) {
 					return
 				}
@@ -374,6 +378,10 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 			i++
 			switch c {
 			case '\'':
+				if i < len(s) && s[i] == '\'' { // ''
+					i++
+					continue
+				}
 				if !token(Literal) {
 					return
 				}
