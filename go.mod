@@ -1,3 +1,3 @@
-module zgo.at/sqltoken
+module zgo.at/sqlscan
 
 go 1.24

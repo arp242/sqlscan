@@ -1,4 +1,4 @@
-package sqltoken
+package sqlscan
 
 import (
 	"fmt"
@@ -449,6 +449,15 @@ func BenchmarkTokenize(b *testing.B) {
 			}
 		}
 	})
+}
+
+func BenchmarkTokensString(b *testing.B) {
+	cfg := ConfigPostgreSQL //&^ (WithComment | WithWhitespace)
+	tokens := Collect(Tokenize(bench, cfg))
+	b.ResetTimer()
+	for b.Loop() {
+		_ = tokens.String()
+	}
 }
 
 func BenchmarkCollect(b *testing.B) {

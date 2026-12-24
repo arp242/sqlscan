@@ -1,4 +1,5 @@
-package sqltoken
+// Package sqlscan tokenizes SQL queries.
+package sqlscan
 
 import (
 	"iter"
@@ -30,7 +31,7 @@ func (s TokenType) String() string {
 	case Other:
 		return "Other"
 	default:
-		return "«unknown sqltoken.TokenType»"
+		return "«unknown sqlscan.TokenType»"
 	}
 }
 
@@ -46,11 +47,7 @@ const (
 	Other                         // Control characters
 )
 
-type Token struct {
-	Type TokenType
-	Text string
-}
-
+// Configuration options.
 const (
 	WithWhitespace             = Config(1 << iota) // Whitespace
 	WithComment                                    // Comments (of any type)
@@ -75,25 +72,25 @@ const (
 	WithColonWordUnicode                           // :word with unicode as Parameter (sqlx)
 )
 
+// Pre-defined configurations for various SQL implementations.
+const (
+	ConfigPostgreSQL = WithComment | WithWhitespace | WithDollarNumber | WithDollarQuote | WithUAmpPrefix | WithEscapedString
+	ConfigSQLite     = WithComment | WithWhitespace | WithQuestionMark | WithQuestionNumber | WithDollarNumber | WithAtWord | WithColonWord | WithColonWordUnicode
+	ConfigOracle     = WithComment | WithWhitespace | WithNotionalString | WithDeliminatedString | WithTypedNumber | WithColonWord
+	ConfigMySQL      = WithComment | WithWhitespace | WithQuestionMark | WithHashComment | WithHexNumber | WithBinaryNumber | WithCharsetLiteral | WithLiteralBackslashEscape
+	ConfigMSSQL      = WithComment | WithWhitespace | WithNotionalString | WithHexNumber | WithMoneyConstant | WithAtWord | WithAtIdentifier
+)
+
+type Token struct {
+	Type TokenType
+	Text string
+}
+
 // Config specifies the behaviour of Tokenize as relates to behaviour that
 // differs between SQL implementations.
 type Config uint64
 
 func (c Config) Has(flag Config) bool { return c&flag != 0 }
-
-// Pre-defined configurations for various SQL implementations.
-const (
-	ConfigPostgreSQL = WithComment | WithWhitespace | WithDollarNumber | WithDollarQuote |
-		WithUAmpPrefix | WithEscapedString
-	ConfigSQLite = WithComment | WithWhitespace | WithQuestionMark | WithQuestionNumber | WithDollarNumber |
-		WithAtWord | WithColonWord | WithColonWordUnicode
-	ConfigOracle = WithComment | WithWhitespace | WithNotionalString | WithDeliminatedString |
-		WithTypedNumber | WithColonWord
-	ConfigMySQL = WithComment | WithWhitespace | WithQuestionMark | WithHashComment | WithHexNumber |
-		WithBinaryNumber | WithCharsetLiteral | WithLiteralBackslashEscape
-	ConfigMSSQL = WithComment | WithWhitespace | WithNotionalString | WithHexNumber |
-		WithMoneyConstant | WithAtWord | WithAtIdentifier
-)
 
 type Tokens []Token
 
@@ -101,11 +98,12 @@ func (ts Tokens) String() string {
 	if len(ts) == 0 {
 		return ""
 	}
-	strs := make([]string, len(ts))
-	for i, t := range ts {
-		strs[i] = t.Text
+	var b strings.Builder
+	b.Grow(len(ts) * 8)
+	for _, t := range ts {
+		b.WriteString(t.Text)
 	}
-	return strings.Join(strs, "")
+	return b.String()
 }
 
 // Collect values from the [Tokenize] iterator into a new Tokens slice.
@@ -118,7 +116,7 @@ func Collect(seq iter.Seq[Token]) Tokens {
 	// reasonably initial size that won't waste too much memory for the
 	// overwhelming majority of use cases (relying purely on append would
 	// probably waste more).
-	tokens := make(Tokens, 0, 32)
+	tokens := make(Tokens, 0, 16)
 	for t := range seq {
 		tokens = append(tokens, t)
 	}
@@ -134,7 +132,6 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 	)
 	return func(yield func(Token) bool) {
 		token := func(t TokenType) bool {
-			// fmt.Printf("> %s: {%s}\n", t, s[tokenStart:i])
 			if i-tokenStart == 0 {
 				return false // Should never be called.
 			}
