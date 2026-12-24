@@ -19,6 +19,7 @@ func TestTokenize(t *testing.T) {
 		pa = func(t string) Token { return Token{Parameter, t} }
 		w  = func(t string) Token { return Token{Word, t} }
 		at = func(t string) Token { return Token{AtIdentifier, t} }
+		o  = func(t string) Token { return Token{Other, t} }
 	)
 
 	type test struct {
@@ -91,8 +92,11 @@ func TestTokenize(t *testing.T) {
 			{"3.7e19", Tokens{n("3.7e19")}},
 			{"3.7e2", Tokens{n("3.7e2")}},
 			{"😀", Tokens{w("😀")}},
-			{"\x00", Tokens{s("\x00")}}, // XXX: Whitespace really correct?
-			{"a\x00b", Tokens{w("a"), s("\x00"), w("b")}},
+			{"\x00", Tokens{o("\x00")}},
+			{"\x00\x01\x7f", Tokens{o("\x00"), o("\x01"), o("\x7f")}},
+			{"a\x00b", Tokens{w("a"), o("\x00"), w("b")}},
+			{"a\x00\x01\x7fb", Tokens{w("a"), o("\x00"), o("\x01"), o("\x7f"), w("b")}},
+			{"\u0300", Tokens{p("\u0300")}},
 			{"-- c52\n", Tokens{c("-- c52\n")}},
 			{"z'no prefix'", Tokens{w("z"), l("'no prefix'")}},
 			{"a z", Tokens{w("a"), s(" "), w("z")}},

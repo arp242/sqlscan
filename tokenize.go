@@ -43,9 +43,7 @@ const (
 	Word                          // Any unquoted word.
 	Parameter                     // Any prepared query parameter: ?, ?1, $1, @name, :name
 	AtIdentifier                  // _baz @fo$o @@b#ar #foo ##b@ar in MS-SQL Server, used for many things
-
-	// XXX: this is never used? Cc is Whitespace. No test case use it.
-	Other // Control characters and other non-printables
+	Other                         // Control characters
 )
 
 type Token struct {
@@ -321,10 +319,10 @@ func Tokenize(s string, config Config) iter.Seq[Token] {
 				case unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsSymbol(r):
 					i += w - 1
 					goto Word
-				case unicode.IsControl(r) || unicode.IsSpace(r):
+				case unicode.IsSpace(r):
 					i += w - 1
 					goto Whitespace
-				default:
+				default: // Only control
 					i += w - 1
 					if !token(Other) {
 						return
